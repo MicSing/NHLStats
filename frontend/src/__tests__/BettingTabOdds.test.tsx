@@ -212,6 +212,16 @@ describe('BettingTab draft persistence', () => {
         expect(stored.legs[0].odds).toBe(2.5)
     })
 
+    it('re-prices a restored draft with the current odds right after reload', async () => {
+        const { unmount } = await addHomeWinLeg()
+        unmount()
+        getMatchOdds.mockResolvedValue(oddsWithTeamWin(2.7))
+
+        renderTab()
+        expect(await screen.findByText(/Odds on your ticket draft have been updated/)).toBeInTheDocument()
+        await waitFor(() => expect(JSON.parse(localStorage.getItem('betting.draft.1')!).legs[0].odds).toBe(2.7))
+    })
+
     it('drops restored legs whose match has already started', async () => {
         const { unmount } = await addHomeWinLeg()
         unmount()

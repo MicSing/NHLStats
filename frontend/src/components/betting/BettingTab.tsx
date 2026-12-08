@@ -105,6 +105,26 @@ async function resolveUpdatedLeg(
     }
 }
 
+/**
+ * Re-prices the draft legs of one match with its current odds. Returns only the legs whose odds
+ * changed; a leg that can't be priced right now keeps its odds (the server re-checks on placing).
+ */
+async function repriceMatchLegs(
+    legs: DraftLeg[],
+    match: FutureMatch | undefined,
+    odds: MatchOddsDto,
+): Promise<Map<string, DraftLeg>> {
+    const repriced = new Map<string, DraftLeg>()
+    for (const leg of legs) {
+        if (leg.matchId !== match?.id) continue
+        const evaluated = await resolveUpdatedLeg(leg, match, odds)
+        if (evaluated.valid && evaluated.updatedLeg && evaluated.updatedLeg.odds !== leg.odds) {
+            repriced.set(leg.key, evaluated.updatedLeg)
+        }
+    }
+    return repriced
+}
+
 export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsUpdate }: BettingTabProps) {
     const { t } = useTranslation()
     const { success, error, warning, info } = useToast()
@@ -170,12 +190,31 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                     setSelectedMatchId((prev) => prev ?? upcoming[0].id)
                     void ensureOdds(upcoming[0].id)
                 }
+
+                // A restored draft may carry odds that changed while the page was closed:
+                // re-price it right away with the current odds of its matches.
+                const draftMatchIds = [...new Set(keptLegs.map((l) => l.matchId))]
+                if (draftMatchIds.length === 0) return
+                const loaded = await Promise.all(
+                    draftMatchIds.map(async (id) => [id, await bettingService.getMatchOdds(id)] as const),
+                )
+                setOddsByMatch((prev) => ({ ...prev, ...Object.fromEntries(loaded) }))
+                const repriced = new Map<string, DraftLeg>()
+                for (const [id, odds] of loaded) {
+                    if (!odds) continue
+                    const match = upcoming.find((m) => m.id === id)
+                    for (const [key, leg] of await repriceMatchLegs(keptLegs, match, odds)) repriced.set(key, leg)
+                }
+                if (repriced.size > 0) {
+                    setDraftLegs((prev) => prev.map((l) => repriced.get(l.key) ?? l))
+                    info(t('betting.draftOddsUpdated'))
+                }
             } catch {
                 error(t('betting.loadError'))
             }
         }
         void load()
-    }, [userId, ensureOdds, error, warning, t, onBalanceChanged])
+    }, [userId, ensureOdds, error, warning, info, t, onBalanceChanged])
 
     useEffect(() => {
         if (!refreshKey) return
@@ -249,14 +288,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
             // no longer open for betting (handled by the match-completed refresh); a leg that
             // can't be re-priced right now keeps its odds and the server re-checks them on placing.
             const match = matchesRef.current.find((m) => m.id === matchId)
-            const repriced = new Map<string, DraftLeg>()
-            for (const leg of currentDraft) {
-                if (leg.matchId !== matchId) continue
-                const evaluated = await resolveUpdatedLeg(leg, match, odds)
-                if (evaluated.valid && evaluated.updatedLeg && evaluated.updatedLeg.odds !== leg.odds) {
-                    repriced.set(leg.key, evaluated.updatedLeg)
-                }
-            }
+            const repriced = await repriceMatchLegs(currentDraft, match, odds)
             if (cancelled || repriced.size === 0) return
 
             setDraftLegs((prev) => prev.map((l) => repriced.get(l.key) ?? l))
