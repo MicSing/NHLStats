@@ -18,7 +18,8 @@ vi.mock('../services/bettingService', () => ({
     },
 }))
 
-const matches: FutureMatch[] = [1, 2].map((id) => ({
+let matches: FutureMatch[] = []
+const allMatches: FutureMatch[] = [1, 2].map((id) => ({
     id,
     seasonId: 1,
     seasonName: 'S1',
@@ -44,6 +45,11 @@ const emptyOdds: MatchOddsDto = {
     opponentShutoutWinOdds: null,
     computedOn: '2026-09-25T00:00:00Z',
 }
+
+beforeEach(() => {
+    matches = allMatches
+    localStorage.clear()
+})
 
 function renderTab(oddsUpdate: OddsUpdate | null = null) {
     const onBalanceChanged = () => {}
@@ -150,5 +156,78 @@ describe('BettingTab placing a ticket', () => {
         await user.click(screen.getByRole('button', { name: 'Create Bet' }))
         await waitFor(() => expect(placeBet).toHaveBeenCalledTimes(2))
         expect(placeBet.mock.calls[1][0].legs[0].expectedOdds).toBe(2.4)
+    })
+})
+
+describe('BettingTab draft persistence', () => {
+    const oddsWithTeamWin = (homeOdds: number): MatchOddsDto => ({
+        ...emptyOdds,
+        teamWin: { homeTeamId: 10, homeOdds, awayTeamId: 20, awayOdds: 3, drawOdds: null, home1XOdds: null, away1XOdds: null },
+    })
+
+    beforeEach(() => {
+        getMatchOdds.mockReset()
+        getMatchOdds.mockResolvedValue(oddsWithTeamWin(2))
+    })
+
+    async function addHomeWinLeg() {
+        const user = userEvent.setup()
+        const view = renderTab()
+        await user.click(await screen.findByRole('button', { name: /×2\.00/ }))
+        const stake = screen.getByRole('spinbutton')
+        await user.clear(stake)
+        await user.type(stake, '3')
+        return { user, ...view }
+    }
+
+    it('restores the unsent ticket after a reload', async () => {
+        const { unmount } = await addHomeWinLeg()
+        unmount()
+
+        renderTab()
+        expect(await screen.findByRole('button', { name: 'Create Bet' })).toBeInTheDocument()
+        expect(screen.getByRole('spinbutton')).toHaveValue(3)
+    })
+
+    it('keeps the draft leg when the odds update cannot price it', async () => {
+        const { rerenderWith } = await addHomeWinLeg()
+        getMatchOdds.mockResolvedValue(emptyOdds)
+
+        rerenderWith({ matchId: 1, seq: 1 })
+        await waitFor(() => expect(getMatchOdds).toHaveBeenCalledTimes(2))
+
+        expect(screen.getByRole('button', { name: 'Create Bet' })).toBeInTheDocument()
+        expect(screen.queryByText(/have closed and were removed/)).not.toBeInTheDocument()
+    })
+
+    it('re-prices the draft when odds are updated and persists the new odds', async () => {
+        const { rerenderWith, unmount } = await addHomeWinLeg()
+        getMatchOdds.mockResolvedValue(oddsWithTeamWin(2.5))
+
+        rerenderWith({ matchId: 1, seq: 1 })
+        expect(await screen.findByText(/Odds on your ticket draft have been updated/)).toBeInTheDocument()
+        unmount()
+
+        const stored = JSON.parse(localStorage.getItem('betting.draft.1')!)
+        expect(stored.legs[0].odds).toBe(2.5)
+    })
+
+    it('drops restored legs whose match has already started', async () => {
+        const { unmount } = await addHomeWinLeg()
+        unmount()
+        matches = allMatches.filter((m) => m.id !== 1)
+
+        renderTab()
+        expect(await screen.findByText(/have closed and were removed/)).toBeInTheDocument()
+        await waitFor(() => expect(JSON.parse(localStorage.getItem('betting.draft.1')!).legs).toHaveLength(0))
+    })
+
+    it('clears the stored draft once the ticket is placed', async () => {
+        placeBet.mockResolvedValue({})
+        const { user } = await addHomeWinLeg()
+
+        await user.click(screen.getByRole('button', { name: 'Create Bet' }))
+
+        await waitFor(() => expect(localStorage.getItem('betting.draft.1')).toBeNull())
     })
 })

@@ -8,6 +8,7 @@ import type { FutureMatch } from '../../types/match'
 import { type DraftLeg, legKey, matchHasLegOfType, shutoutWinTypes, teamOutcomeTypes } from './bettingTypes'
 import LiveTicketsSection from './LiveTicketsSection'
 import MarketsSection from './MarketsSection'
+import { loadDraft, saveDraft } from './draftStorage'
 import TicketDraftSection from './TicketDraftSection'
 import UpcomingMatchesSection from './UpcomingMatchesSection'
 
@@ -111,8 +112,11 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     const [matches, setMatches] = useState<FutureMatch[]>([])
     const [selectedMatchId, setSelectedMatchId] = useState<number | null>(null)
     const [oddsByMatch, setOddsByMatch] = useState<Record<number, MatchOddsDto | null>>({})
-    const [draftLegs, setDraftLegs] = useState<DraftLeg[]>([])
-    const [stakeInput, setStakeInput] = useState<string>('0')
+    // The unsent ticket is persisted per user, so it survives reloads, tab switches and odds
+    // updates until it is placed or its matches start.
+    const [initialDraft] = useState(() => loadDraft(userId))
+    const [draftLegs, setDraftLegs] = useState<DraftLeg[]>(initialDraft.legs)
+    const [stakeInput, setStakeInput] = useState<string>(initialDraft.stakeInput)
     const [activeBets, setActiveBets] = useState<BetDto[]>([])
     const [balance, setBalance] = useState<BettingBalanceDto | null>(null)
 
@@ -124,6 +128,11 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     useEffect(() => { selectedMatchIdRef.current = selectedMatchId }, [selectedMatchId])
     useEffect(() => { matchesRef.current = matches }, [matches])
     useEffect(() => { oddsByMatchRef.current = oddsByMatch }, [oddsByMatch])
+
+    // The parent remounts this component per user (key={userId}), so userId is fixed here.
+    useEffect(() => {
+        saveDraft(userId, { legs: draftLegs, stakeInput })
+    }, [userId, draftLegs, stakeInput])
 
     // Odds are precomputed and stored by the backend, which pushes an "OddsUpdated" event when
     // they change — so once a match's odds are loaded, selecting it again reuses them.
@@ -149,6 +158,14 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                 setActiveBets(active)
                 setBalance(bal)
                 onBalanceChanged(bal)
+                // Drop restored draft legs whose match has already started.
+                const upcomingIds = new Set(upcoming.map((m) => m.id))
+                const currentDraft = draftLegsRef.current
+                const keptLegs = currentDraft.filter((l) => upcomingIds.has(l.matchId))
+                if (keptLegs.length !== currentDraft.length) {
+                    setDraftLegs(keptLegs)
+                    warning(t('betting.draftMatchClosed'))
+                }
                 if (upcoming.length > 0) {
                     setSelectedMatchId((prev) => prev ?? upcoming[0].id)
                     void ensureOdds(upcoming[0].id)
@@ -158,7 +175,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
             }
         }
         void load()
-    }, [userId, ensureOdds, error, t, onBalanceChanged])
+    }, [userId, ensureOdds, error, warning, t, onBalanceChanged])
 
     useEffect(() => {
         if (!refreshKey) return
@@ -219,6 +236,8 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
             const odds = await bettingService.getMatchOdds(matchId)
             if (cancelled) return
             setOddsByMatch((prev) => ({ ...prev, [matchId]: odds }))
+            // Odds could not be loaded (e.g. still being recalculated): keep the draft as it is.
+            if (!odds) return
 
             const currentDraft = draftLegsRef.current
             if (!currentDraft.some((l) => l.matchId === matchId)) {
@@ -226,32 +245,26 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                 return
             }
 
+            // An odds update only re-prices the draft. Legs are removed only when their match is
+            // no longer open for betting (handled by the match-completed refresh); a leg that
+            // can't be re-priced right now keeps its odds and the server re-checks them on placing.
             const match = matchesRef.current.find((m) => m.id === matchId)
-            let legsRemoved = false
-            let oddsChanged = false
-            const nextDraftLegs: DraftLeg[] = []
+            const repriced = new Map<string, DraftLeg>()
             for (const leg of currentDraft) {
-                if (leg.matchId !== matchId) {
-                    nextDraftLegs.push(leg)
-                    continue
-                }
+                if (leg.matchId !== matchId) continue
                 const evaluated = await resolveUpdatedLeg(leg, match, odds)
-                if (!evaluated.valid || !evaluated.updatedLeg) {
-                    legsRemoved = true
-                } else {
-                    if (evaluated.updatedLeg.odds !== leg.odds) oddsChanged = true
-                    nextDraftLegs.push(evaluated.updatedLeg)
+                if (evaluated.valid && evaluated.updatedLeg && evaluated.updatedLeg.odds !== leg.odds) {
+                    repriced.set(leg.key, evaluated.updatedLeg)
                 }
             }
-            if (cancelled) return
+            if (cancelled || repriced.size === 0) return
 
-            setDraftLegs(nextDraftLegs)
-            if (legsRemoved) warning(t('betting.draftMatchClosed'))
-            else if (oddsChanged) info(t('betting.draftOddsUpdated'))
+            setDraftLegs((prev) => prev.map((l) => repriced.get(l.key) ?? l))
+            info(t('betting.draftOddsUpdated'))
         }
         void apply()
         return () => { cancelled = true }
-    }, [oddsUpdate, t, warning, info])
+    }, [oddsUpdate, t, info])
 
     const selectedMatch = matches.find((m) => m.id === selectedMatchId) ?? null
     const selectedOdds = selectedMatchId != null ? oddsByMatch[selectedMatchId] ?? null : null
