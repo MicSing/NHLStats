@@ -16,8 +16,8 @@ public record UserBettingData(
 public record BettingBreakdown(
     decimal AvailableBalance,
     // Amount still to collect from the user (dues − payouts − balance) less what their pending
-    // tickets could still return. Negative when the balance exceeds unpaid dues (option A: the
-    // surplus stays as credit against future minus points, but cannot be bet).
+    // tickets could still return, never below 0. It is 0 when the balance exceeds unpaid dues
+    // (option A: the surplus stays as credit against future minus points, but cannot be bet).
     // Only meaningful when TotalPayouts was loaded (per-login data).
     decimal MaxWinCap,
     decimal TotalPositiveCash,

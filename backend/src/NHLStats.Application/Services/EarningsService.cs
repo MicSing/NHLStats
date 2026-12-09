@@ -286,7 +286,9 @@ public class EarningsService : IEarningsService
             .ToList();
 
         var totalEarnings = financesByUser.Sum(x => x.TotalEarnings);
-        var canBeCollected = financesByUser.Sum(x => x.CanBeCollected);
+        // A user in credit (negative to collect) counts as 0: credit offsets their own future
+        // minus points, it is not money to collect from others.
+        var canBeCollected = financesByUser.Sum(x => Math.Max(0m, x.CanBeCollected));
 
         return new FinancialStatsDto(
             totalCollected,

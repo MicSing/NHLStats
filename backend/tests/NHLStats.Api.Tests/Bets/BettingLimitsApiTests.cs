@@ -49,7 +49,7 @@ public class BettingLimitsApiTests : ApiTestBase
 
         var blocked = await GetBalanceAsync(client);
         blocked.availableBalance.Should().BeGreaterThan(0);
-        blocked.maxWinCap.Should().Be(-1m);
+        blocked.maxWinCap.Should().Be(0m, "−1 € to collect, but the cap never goes below 0");
 
         var resp = await PlaceAsync(client, matchId);
         resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);

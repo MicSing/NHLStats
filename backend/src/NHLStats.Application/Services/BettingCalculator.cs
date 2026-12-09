@@ -22,7 +22,7 @@ public class BettingCalculator : IBettingCalculator
         var pending = d.PendingStakes.Sum();
         var lost = d.LostStakes.Sum();
         var balance = Math.Max(0m, posCash + wonProfit - pending - lost);
-        var maxWinCap = negCash - d.TotalPayouts - balance - d.PendingPotentialReturn;
+        var maxWinCap = Math.Max(0m, negCash - d.TotalPayouts - balance - d.PendingPotentialReturn);
         return new BettingBreakdown(balance, maxWinCap, posCash, negCash, wonProfit, pending, lost, negCash - balance);
     }
 

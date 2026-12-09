@@ -46,21 +46,21 @@ public class BettingLimitsTests
     }
 
     [Fact]
-    public void Cap_goes_negative_when_balance_exceeds_unpaid_dues()
+    public void Cap_is_zero_when_balance_exceeds_unpaid_dues()
     {
         // The reported case: 93 € dues, 79.05 € paid, 14.95 € balance → −1 € to collect.
         var b = Calculator.Compute(Data(positive: 14.95m, negative: 93m, payouts: 79.05m));
 
         b.AvailableBalance.Should().Be(14.95m);
-        b.MaxWinCap.Should().Be(-1m);
+        b.MaxWinCap.Should().Be(0m); // −1 € to collect, but the cap never goes below 0
     }
 
     [Fact]
-    public void Cap_is_negative_balance_when_user_has_no_dues()
+    public void Cap_is_zero_when_user_has_no_dues()
     {
         var b = Calculator.Compute(Data(positive: 4m));
 
-        b.MaxWinCap.Should().Be(-4m);
+        b.MaxWinCap.Should().Be(0m);
     }
 
     [Fact]

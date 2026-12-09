@@ -2,7 +2,7 @@ import type { BettingBalanceDto } from '../types/bet'
 
 /**
  * maxWinCap is what the user still has "to collect" (dues − payouts − balance − potential returns
- * of pending tickets). A ticket's net profit (stake × odds − stake) must fit under it.
+ * of pending tickets), never below 0. A ticket's net profit (stake × odds − stake) must fit under it.
  */
 export type BettingBlockReason = 'noBalance' | 'nothingToWin'
 
