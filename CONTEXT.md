@@ -65,7 +65,7 @@ A single prediction within a Bet, scoped to one Match and one `BetType` (e.g. `T
 _Avoid_: Selection, pick, bet line
 
 **BetType**:
-The kind of outcome a BetLeg predicts. Existing: `TeamWin`, `TeamWinOrDraw`, `TeamDraw`, `UserGoal`, `UserPenalty`, `UserPlusPoint`, `UserMinusPoint`. New: `MatchTotalGoals`, `HostedShutoutWin`, `OpponentShutoutWin` (see below).
+The kind of outcome a BetLeg predicts. Existing: `TeamWin`, `TeamWinOrDraw`, `TeamDraw`, `UserGoal`, `UserPenalty`, `UserPlusPoint`, `UserMinusPoint`. New: `MatchTotalGoals`, `HostedShutoutWin`, `OpponentShutoutWin`, and the Period BetTypes `UserPeriodGoal`, `UserPeriodPenalty`, `TeamPeriodGoal`, `TeamPeriodPenalty` (see below).
 _Avoid_: Bet category, market (market is used for the odds-generation concept, not the leg's type)
 
 **MatchTotalGoals** (BetType):
@@ -79,6 +79,14 @@ _Avoid_: Clean sheet, shutout bet (ambiguous — always specify Hosted or Oppone
 **OpponentShutoutWin** (BetType):
 A bet that the opponent Team wins the Match by any means while the Season's hosted Team scores 0 goals. Only users who are not participants in the Match may place this bet (participants are fully blocked, same restriction tier as `TeamDraw`).
 _Avoid_: Clean sheet, shutout bet
+
+**Period** (of a Match):
+A slice of the Match timeline delimited by `PeriodChange` MatchEvents: 1, 2, 3 and 4 = overtime. Events before the first `PeriodChange` belong to period 1; the shootout and the `MatchEnd` close the timeline. A Match with no `PeriodChange` at all was not recorded period by period and says nothing about periods.
+_Avoid_: Third (tretina) for overtime — overtime is its own Period
+
+**Period BetTypes** (`UserPeriodGoal`, `UserPeriodPenalty`, `TeamPeriodGoal`, `TeamPeriodPenalty`):
+A bet that a user (or a Team) has at least one goal (penalty) in a given Period. Always "at least one" — no N+ thresholds. Opens once the Season has at least 10 completed Matches recorded period by period; probabilities are the share of those Matches with such an event in that Period (players: 75% Season + 25% Last10 over the Matches they played; Teams: 65% Season + 20% Last10 + 15% same side, the opponent side measured from what the hosted Team's opponents did). Overtime is measured over all Matches, so its rate already includes the chance overtime is played. Participants may bet only on the hosted Team and on other users, never on themselves or the opponent. On one Bet, a user's Period leg can't be combined with the same user's whole-Match goal/penalty leg, nor with the hosted Team's leg on the same Period. A Period leg on a completed Match without a period timeline is cancelled.
+_Avoid_: Third bet, period result
 
 **Odds Bucket**:
 One of four weighted components blended into a market's win-probability: Season (65%), Last10 (15%, most recent 10 completed Matches), Head-to-Head (10%, past meetings between the two specific Teams, spanning prior Seasons if needed), and Home/Away (10%, rate for the side — home or away — matching the upcoming Match's structure). Bucket population scope varies by BetType: `TeamWin` uses each side's own Team-specific buckets; `HostedShutoutWin` and `OpponentShutoutWin` are **both** computed entirely from the hosted Team's own record (shutout-win rate vs. shutout-loss rate, respectively) since opponent Teams have no independent match history to draw a season/last10/home-away rate from (see `Team`); `MatchTotalGoals` uses league-wide Season/Last10/Home-Away buckets (combined goals aren't a single-Team stat) but a Team-specific Head-to-Head and a Home/Away bucket scoped to the upcoming Match's home Team's own home-match history. Do not assume uniform scope across BetTypes without checking the specific formula.

@@ -3,6 +3,20 @@ export type LegStatus = BetStatus
 export type ApiBetType =
     | 'TeamWin' | 'UserGoal' | 'UserPenalty' | 'TeamWinOrDraw' | 'UserPlusPoint' | 'UserMinusPoint' | 'TeamDraw'
     | 'MatchTotalGoals' | 'HostedShutoutWin' | 'OpponentShutoutWin'
+    | 'UserPeriodGoal' | 'UserPeriodPenalty' | 'TeamPeriodGoal' | 'TeamPeriodPenalty'
+
+/** Period of a period market: 1–3, 4 = overtime. */
+export type MatchPeriod = 1 | 2 | 3 | 4
+
+export type PeriodMarket = 'UserPeriodGoal' | 'UserPeriodPenalty' | 'TeamPeriodGoal' | 'TeamPeriodPenalty'
+
+/** Odds that the target (user for UserPeriod*, team for TeamPeriod*) has at least one goal/penalty in the period. */
+export interface PeriodOddsDto {
+    market: PeriodMarket
+    targetId: number
+    period: MatchPeriod
+    odds: number
+}
 
 export interface TeamWinOddsDto {
     homeTeamId: number
@@ -38,6 +52,8 @@ export interface MatchOddsDto {
     hostedShutoutWinOdds: number | null
     opponentShutoutWinOdds: number | null
     computedOn: string
+    /** Only bettable period selections; empty until the season has enough period-tracked matches. */
+    periodOdds?: PeriodOddsDto[] | null
 }
 
 export interface BettingBalanceDto {
@@ -65,6 +81,7 @@ export interface BetLegDto {
     status: LegStatus
     evaluatedOn: string | null
     isAnonymized?: boolean
+    period?: number | null
 }
 
 export interface BetDto {
@@ -90,6 +107,7 @@ export interface CreateBetLegDto {
     occasions?: number
     /** Odds shown to the user; the server rejects the ticket (409) if its current odds differ. */
     expectedOdds?: number
+    period?: number
 }
 
 /** One leg whose odds moved between building the ticket and placing it (409 response body). */
@@ -102,6 +120,7 @@ export interface OddsChangedLegDto {
     occasions: number
     expectedOdds: number
     currentOdds: number
+    period?: number | null
 }
 
 export interface CreateBetDto {

@@ -29,6 +29,7 @@ const ALL_BET_TYPES: ApiBetType[] = [
     'TeamWin', 'TeamWinOrDraw', 'TeamDraw',
     'UserGoal', 'UserPenalty', 'UserPlusPoint', 'UserMinusPoint',
     'MatchTotalGoals', 'HostedShutoutWin', 'OpponentShutoutWin',
+    'UserPeriodGoal', 'UserPeriodPenalty', 'TeamPeriodGoal', 'TeamPeriodPenalty',
 ]
 
 const STATUS_BORDER: Record<BetStatus, string> = {
@@ -43,6 +44,12 @@ const LEG_STATUS_DOT: Record<LegStatus, string> = {
     Won:       'bg-green-500',
     Lost:      'bg-red-500',
     Cancelled: 'bg-gray-500',
+}
+
+// " · P1" / " · OT" — period markets show their period next to the target.
+function periodSuffix(leg: BetLegDto): string {
+    if (leg.period == null) return ''
+    return leg.period === 4 ? ' · OT' : ` · P${leg.period}`
 }
 
 function getLegDisplay(leg: BetLegDto): { marketKey: string; marketColor: string; selection: string } {
@@ -66,6 +73,12 @@ function getLegDisplay(leg: BetLegDto): { marketKey: string; marketColor: string
         case 'HostedShutoutWin':
         case 'OpponentShutoutWin':
             return { marketKey: 'betting.tickets.bet', marketColor: 'text-cyan-400', selection: leg.targetName ?? '?' }
+        case 'UserPeriodGoal':
+        case 'TeamPeriodGoal':
+            return { marketKey: 'betting.goals', marketColor: 'text-green-400', selection: `${leg.targetName ?? '?'}${periodSuffix(leg)}` }
+        case 'UserPeriodPenalty':
+        case 'TeamPeriodPenalty':
+            return { marketKey: 'betting.penalties', marketColor: 'text-red-400', selection: `${leg.targetName ?? '?'}${periodSuffix(leg)}` }
         default:
             return { marketKey: 'betting.tickets.bet', marketColor: 'text-text-muted', selection: leg.targetName ?? '?' }
     }

@@ -10,6 +10,9 @@ public class BetLeg
     public int? TeamId { get; set; }
     public decimal Odds { get; set; }
     public int Occasions { get; set; } = 1;
+
+    /// <summary>Period markets only (see <see cref="MatchPeriod"/>): the period the leg is about. Null otherwise.</summary>
+    public int? Period { get; set; }
     public BetLegStatus Status { get; set; } = BetLegStatus.Pending;
     public DateTime? EvaluatedOn { get; set; }
 

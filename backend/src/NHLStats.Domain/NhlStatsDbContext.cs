@@ -216,7 +216,7 @@ public class NhlStatsDbContext : IdentityDbContext<ApplicationUser, AppRole, str
         {
             b.HasKey(x => x.Id);
             b.Property(x => x.BetType).HasConversion<int>();
-            b.HasIndex(x => new { x.MatchId, x.BetType, x.TargetId }).IsUnique();
+            b.HasIndex(x => new { x.MatchId, x.BetType, x.TargetId, x.Period }).IsUnique().HasFilter("[TargetId] IS NOT NULL");
             b.HasOne(x => x.Match).WithMany().HasForeignKey(x => x.MatchId).OnDelete(DeleteBehavior.Cascade);
         });
 

@@ -724,6 +724,31 @@
         "shutoutWinHeader": "Výhra s čistým kontom",
         "goalsShort": "gólov",
         "shutoutShort": "na nulu",
+        "marketTabs": {
+            "label": "Kategórie tipov",
+            "match": "Zápas",
+            "players": "Hráči",
+            "periods": "Tretiny",
+            "picked": "{{count}} na tikete"
+        },
+        "periods": {
+            "short": "P{{period}}",
+            "otShort": "OT",
+            "long": "{{period}}. tretina",
+            "overtime": "Predĺženie",
+            "goalIn": "Gól – {{period}}",
+            "penaltyIn": "Trest – {{period}}",
+            "ourTeam": "náš tím",
+            "opponent": "súper",
+            "who": "Kto",
+            "kind": "Typ tipu",
+            "notAvailable": "Tipy na tretiny sa otvoria, keď bude v sezóne aspoň 10 odohraných zápasov zaznamenaných po tretinách.",
+            "nothingBettable": "Pre tento zápas nie je dostupný žiadny tip na tretiny.",
+            "hint": "Tip vyhrá, ak tím alebo hráč dá v danej tretine aspoň jeden gól (dostane aspoň jeden trest). OT = predĺženie.",
+            "conflictSame": "Tento tip na tretinu už na tikete je.",
+            "conflictWholeMatch": "Tip hráča na tretinu nemožno kombinovať s tipom toho istého hráča na celý zápas.",
+            "conflictHostedTeam": "Tip hráča na tretinu nemožno kombinovať s tipom na náš tím v tej istej tretine."
+        },
         "tickets": {
             "sort": "Zoradiť",
             "sortNewest": "Najnovšie vytvorené",
@@ -787,7 +812,11 @@
                 "UserMinusPoint": "Mínus body",
                 "MatchTotalGoals": "Počet gólov",
                 "HostedShutoutWin": "Výhra na nulu (tím)",
-                "OpponentShutoutWin": "Výhra na nulu (súper)"
+                "OpponentShutoutWin": "Výhra na nulu (súper)",
+                "UserPeriodGoal": "Gól hráča v tretine",
+                "UserPeriodPenalty": "Trest hráča v tretine",
+                "TeamPeriodGoal": "Gól tímu v tretine",
+                "TeamPeriodPenalty": "Trest tímu v tretine"
             }
         }
     },
