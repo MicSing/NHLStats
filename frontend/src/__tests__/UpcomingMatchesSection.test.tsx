@@ -126,4 +126,44 @@ describe('UpcomingMatchesSection', () => {
         await userEvent.click(within(dialog).getByRole('button', { name: /close/i }))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
+    describe('on mobile', () => {
+        const matches: FutureMatch[] = [
+            match,
+            { ...match, id: 43, matchNumber: 8, homeTeamName: 'Montreal Canadiens', awayTeamName: 'Ottawa Senators' },
+            { ...match, id: 44, matchNumber: 9, homeTeamName: 'Detroit Red Wings', awayTeamName: 'Buffalo Sabres' },
+        ]
+        const card = (team: string) => screen.getByText(team).closest('div.rounded') as HTMLElement
+
+        it('shows only the first match until the remaining ones are expanded', async () => {
+            render(<UpcomingMatchesSection matches={matches} selectedMatchId={null} onSelect={() => {}} />)
+
+            expect(card('Boston Bruins')).not.toHaveClass('hidden')
+            expect(card('Montreal Canadiens')).toHaveClass('hidden', 'sm:block')
+            expect(card('Detroit Red Wings')).toHaveClass('hidden', 'sm:block')
+
+            const toggle = screen.getByRole('button', { name: 'Show 2 more matches' })
+            expect(toggle).toHaveClass('sm:hidden')
+            await userEvent.click(toggle)
+
+            expect(card('Montreal Canadiens')).not.toHaveClass('hidden')
+            expect(card('Detroit Red Wings')).not.toHaveClass('hidden')
+
+            await userEvent.click(screen.getByRole('button', { name: 'Show fewer matches' }))
+            expect(card('Montreal Canadiens')).toHaveClass('hidden')
+        })
+
+        it('keeps the selected match visible when collapsed', () => {
+            render(<UpcomingMatchesSection matches={matches} selectedMatchId={44} onSelect={() => {}} />)
+
+            expect(card('Detroit Red Wings')).not.toHaveClass('hidden')
+            expect(card('Montreal Canadiens')).toHaveClass('hidden')
+            expect(screen.getByRole('button', { name: 'Show 1 more match' })).toBeInTheDocument()
+        })
+
+        it('does not show the toggle for a single match', () => {
+            render(<UpcomingMatchesSection matches={[match]} selectedMatchId={null} onSelect={() => {}} />)
+
+            expect(screen.queryByRole('button', { name: /more match/i })).not.toBeInTheDocument()
+        })
+    })
 })
