@@ -38,7 +38,7 @@ public abstract class ApiTestBase : IClassFixture<CustomWebApplicationFactory>
 
     /// <summary>
     /// Ensures the admin has a linked User entity, adds them to the season, and seeds positive points
-    /// so they have a non-zero betting balance. Safe to call multiple times.
+    /// (non-zero betting balance) plus enough minus points that they have something left to win. Safe to call multiple times.
     /// </summary>
     protected async Task<int> SeedBettingBalanceAsync(HttpClient client, int seasonId)
     {
@@ -108,6 +108,12 @@ public abstract class ApiTestBase : IClassFixture<CustomWebApplicationFactory>
                 var pointResp = await client.PostAsJsonAsync($"/api/usermatches/{userMatchId}/points",
                     new { pointReasonId = 9, count = 4 });
                 pointResp.EnsureSuccessStatusCode();
+
+                // Minus points give the user dues, i.e. something left to win — without them the
+                // max win cap (amount left to collect) is ≤ 0 and every ticket is rejected.
+                var minusResp = await client.PostAsJsonAsync($"/api/usermatches/{userMatchId}/points",
+                    new { pointReasonId = 1, count = 20 });
+                minusResp.EnsureSuccessStatusCode();
             }
         }
 

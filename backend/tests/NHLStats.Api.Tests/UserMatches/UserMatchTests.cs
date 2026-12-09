@@ -714,6 +714,8 @@ public class UserMatchTests : ApiTestBase
             .First(u => u.GetProperty("userId").GetInt32() == adminUserId)
             .GetProperty("id").GetInt32();
         await client.PostAsJsonAsync($"/api/usermatches/{adminUmId}/points", new { pointReasonId = 9, count = 4 });
+        // Minus points: something left to win, otherwise the max win cap rejects every ticket.
+        await client.PostAsJsonAsync($"/api/usermatches/{adminUmId}/points", new { pointReasonId = 1, count = 20 });
 
         // Create the player to bet on
         var playerUserId = await CreateUserAsync(client, "BetCancel Target Player");

@@ -17,6 +17,8 @@ interface TicketDraftSectionProps {
     canCreate: boolean
     potentialWin: number
     maxStake?: number
+    /** Shown above the create button when the ticket breaks a betting limit. */
+    limitWarning?: string
     onUpdateOccasions: (key: string, occasions: number, newOdds: number, maxOccasions: number) => void
 }
 
@@ -33,6 +35,7 @@ export default function TicketDraftSection({
     canCreate,
     potentialWin,
     maxStake,
+    limitWarning,
     onUpdateOccasions,
 }: TicketDraftSectionProps) {
     const { t } = useTranslation()
@@ -172,6 +175,9 @@ export default function TicketDraftSection({
                         </button>
                     </div>
                 </div>
+                {limitWarning && (
+                    <p role="alert" className="text-xs text-warning">{limitWarning}</p>
+                )}
                 <button
                     onClick={onCreate}
                     disabled={!canCreate}

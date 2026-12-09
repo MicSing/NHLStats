@@ -420,10 +420,9 @@ public class BetService : IBetService
             return new PlaceBetResult(null, "Odds have changed since the ticket was built.", oddsChanged);
 
         var balance = await _balanceService.GetBalanceAsync(loginId);
-        if (dto.Stake > balance.AvailableBalance)
-            return new PlaceBetResult(null, "Insufficient betting balance.");
-        if (balance.MaxWinCap > 0 && dto.Stake * totalOdds > balance.MaxWinCap)
-            return new PlaceBetResult(null, $"Potential winnings exceed max win cap of {balance.MaxWinCap:F2}€.");
+        var limitError = BettingLimits.Validate(balance.AvailableBalance, balance.MaxWinCap, dto.Stake, totalOdds);
+        if (limitError != null)
+            return new PlaceBetResult(null, limitError);
 
         var bet = new Bet
         {

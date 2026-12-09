@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext'
 import { ApiError } from '../../services/apiClient'
 import { bettingService } from '../../services/bettingService'
 import type { BettingBalanceDto, BetDto, CreateBetLegDto, MatchOddsDto, OddsChangedLegDto } from '../../types/bet'
+import { bettingBlockReason, maxAllowedStake, netProfit, ticketWithinLimits } from '../../utils/bettingLimits'
 import type { FutureMatch } from '../../types/match'
 import { type DraftLeg, findPeriodConflict, isPeriodBetType, legKey, matchHasLegOfType, shutoutWinTypes, teamOutcomeTypes } from './bettingTypes'
 import LiveTicketsSection from './LiveTicketsSection'
@@ -475,11 +476,21 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     const canCreate =
         draftLegs.length > 0 &&
         stakeValid &&
-        (balance == null || stake <= balance.availableBalance) &&
-        (balance == null || balance.maxWinCap <= 0 || potentialWin <= balance.maxWinCap)
+        (balance == null || ticketWithinLimits(balance, stake, totalOdds))
+
+    const blockReason = balance != null ? bettingBlockReason(balance) : null
+    const exceedsCap =
+        balance != null && blockReason == null && stakeValid && draftLegs.length > 0 &&
+        netProfit(stake, totalOdds) > balance.maxWinCap + 1e-9
 
     return (
         <div className="space-y-6">
+            {blockReason && (
+                <div role="status" className="card p-3 border border-warning/40 bg-warning/10 text-sm text-warning">
+                    {blockReason === 'noBalance' ? t('betting.limitNoBalance') : t('betting.limitNothingToWin')}
+                </div>
+            )}
+
             <LiveTicketsSection tickets={activeBets} onCancel={cancelActive} />
 
             <UpcomingMatchesSection
@@ -521,7 +532,10 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                 onCreate={placeBet}
                 canCreate={canCreate}
                 potentialWin={potentialWin}
-                maxStake={balance?.availableBalance}
+                maxStake={balance != null ? maxAllowedStake(balance, totalOdds) : undefined}
+                limitWarning={exceedsCap && balance != null
+                    ? t('betting.limitExceedsCap', { cap: balance.maxWinCap.toFixed(2) })
+                    : undefined}
                 onUpdateOccasions={updateLegOccasions}
             />
         </div>

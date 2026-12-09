@@ -22,7 +22,7 @@ public class BettingCalculator : IBettingCalculator
         var pending = d.PendingStakes.Sum();
         var lost = d.LostStakes.Sum();
         var balance = Math.Max(0m, posCash + wonProfit - pending - lost);
-        var maxWinCap = Math.Max(0m, negCash - d.TotalPayouts);
+        var maxWinCap = Math.Max(0m, negCash - d.TotalPayouts - balance - d.PendingPotentialReturn);
         return new BettingBreakdown(balance, maxWinCap, posCash, negCash, wonProfit, pending, lost, negCash - balance);
     }
 
@@ -70,7 +70,8 @@ public class BettingCalculator : IBettingCalculator
             bets.Where(b => b.Status == BetStatus.Won).Select(b => (b.Stake, b.TotalOdds)).ToList(),
             bets.Where(b => b.Status == BetStatus.Pending).Select(b => b.Stake).ToList(),
             bets.Where(b => b.Status == BetStatus.Lost).Select(b => b.Stake).ToList(),
-            payouts.Sum());
+            payouts.Sum(),
+            bets.Where(b => b.Status == BetStatus.Pending).Sum(b => b.Stake * b.TotalOdds));
     }
 
     public async Task<IReadOnlyDictionary<int, UserBettingData>> LoadForUsersAsync(
