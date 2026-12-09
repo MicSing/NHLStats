@@ -13,7 +13,7 @@ public interface IMatchEventProposalService
     /// </summary>
     Task<IngestMatchSummaryDto?> GetNextMatchAsync(IReadOnlyCollection<int> excludeIds);
     Task<IngestMatchContextDto?> GetContextAsync(int matchId);
-    Task<(IReadOnlyList<IngestEventResultDto>? results, string? error)> SubmitAsync(int matchId, int apiKeyId, IReadOnlyList<IngestEventDto> events);
+    Task<(IReadOnlyList<IngestEventResultDto>? results, string? error)> SubmitAsync(int matchId, int apiKeyId, IReadOnlyList<IngestEventDto> events, bool apply = false);
     Task<IEnumerable<MatchEventProposalDto>> GetByMatchAsync(int matchId, ProposalStatus? status = null);
     Task<(MatchEventProposalDto? result, string? error, bool notFound)> ConfirmAsync(int matchId, int proposalId, ConfirmProposalDto dto);
     Task<(MatchEventProposalDto? result, string? error, bool notFound)> RejectAsync(int matchId, int proposalId);

@@ -53,8 +53,8 @@ class Outbox:
         with self._lock:
             return sum(1 for i in self._items if not i["sent"] and not i["error"])
 
-    def flush(self, client: NhlStatsClient, match_id: int) -> tuple[int, str | None]:
-        """Sends unsent events. Returns (number sent, connection error or None)."""
+    def flush(self, client: NhlStatsClient, match_id: int, *, apply: bool = False) -> tuple[int, str | None]:
+        """Sends unsent events (apply: written right away). Returns (number sent, connection error or None)."""
         with self._lock:
             # Keys starting with "_" are local-only (e.g. display text for the web page).
             batch = [{k: v for k, v in i["event"].items() if not k.startswith("_")}
@@ -62,7 +62,7 @@ class Outbox:
         if not batch:
             return 0, None
         try:
-            results = client.submit_events(match_id, batch)
+            results = client.submit_events(match_id, batch, apply=apply)
         except (httpx.HTTPError, ApiError) as exc:
             return 0, str(exc)
 
@@ -79,6 +79,9 @@ class Outbox:
                 else:
                     item["sent"] = True
                     item["proposalId"] = result.get("proposalId")
+                    item["applied"] = bool(result.get("applied"))
+                    # Written as a proposal only (e.g. the user has no entry in the match): fix it in NHLStats.
+                    item["applyError"] = result.get("applyError")
                     sent += 1
             self._save()
         return sent, None

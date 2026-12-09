@@ -39,6 +39,11 @@ controlled_box = false
 # "Michal" = "green"
 # "Peter" = "yellow"
 
+[teams]
+# Optional. Team abbreviation as the game's scoreboard shows it → short name of the team in NHLStats,
+# when they differ. Used to check that the match on the screen is the one NHLStats expects next.
+# "ITC" = "COL"
+
 [aliases]
 # Optional. Banners normally show the NHL player's name, which the app finds on the season roster.
 # If they show a nickname / gamertag instead, map it here to an NHLStats user (by name) and

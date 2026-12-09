@@ -16,6 +16,10 @@
   header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
   .pill { padding: 2px 10px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 12px; }
+  .runstatus { padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .runstatus.bad { color: var(--bad); background: rgba(248,81,73,.12); }
+  .region.teams { border-color: #c678dd; background: rgba(198,120,221,.08); }
+  .region.teams span { background: #c678dd; }
   .pill.ok { color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
@@ -80,7 +84,10 @@
   <span class="pill" id="period">–</span>
   <span class="pill" id="obs">OBS</span>
   <span class="pill" id="server">server</span>
+  <span class="pill" id="mode" hidden></span>
+  <span class="pill" id="video" hidden></span>
 </header>
+<div id="runStatus" class="runstatus" hidden></div>
 <main>
   <div style="display:grid; gap:16px; align-content:start">
     <section>
@@ -103,6 +110,7 @@
         <button class="ghost" data-cal="period">Tretina</button>
         <button class="ghost" data-cal="clock">Čas</button>
         <button class="ghost" data-cal="banner">Banner</button>
+        <button class="ghost" data-cal="teams">Tímy</button>
         <button class="ghost" data-cal="controlled" hidden>Ovládaný hráč</button>
         <button class="ghost" id="calCancel" hidden>Zrušiť</button>
       </div>
@@ -199,8 +207,27 @@ const typeNames = { Goal: 'Gól', Penalty: 'Trest', ShootoutGoal: 'Nájazd', Per
 const gtNames = { PowerPlay: 'presilovka', ShortHanded: 'oslabenie' };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+const fmtTime = t => t == null ? '–' : `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(Math.floor(t) % 60).padStart(2, '0')}`;
+
+function renderRunner(s) {
+  const r = s.runner, box = $('#runStatus');
+  $('#mode').hidden = $('#video').hidden = !r;
+  if (!r) { box.hidden = true; return; }
+  $('#mode').textContent = r.apply ? 'ostrý zápis' : 'TEST: iba návrhy';
+  $('#mode').className = 'pill ' + (r.apply ? 'ok' : 'warn');
+  $('#video').hidden = !r.video;
+  if (r.video) $('#video').textContent = `video ${fmtTime(r.video.position)} / ${fmtTime(r.video.duration)}`;
+  const texts = { waiting: `Čakám na zápas ${r.expected}: musí sa objaviť na obrazovke.`,
+                  done: 'Hotovo: žiadny ďalší zápas (alebo video skončilo).', idle: 'Spúšťam…' };
+  box.hidden = !r.error && r.state === 'active';
+  box.textContent = r.error || texts[r.state] || '';
+  box.className = 'runstatus' + (r.error ? ' bad' : '');
+}
+
 function renderHeader(s) {
-  $('#title').textContent = `Zápas #${s.match.number}  ${s.match.home} – ${s.match.away}`;
+  renderRunner(s);
+  $('#title').textContent = s.match ? `Zápas #${s.match.number}  ${s.match.home} – ${s.match.away}`
+                                    : (s.runner && s.runner.expected ? `Ďalší: ${s.runner.expected}` : 'Collector');
   $('#period').textContent = s.period;
   const obs = $('#obs');
   obs.textContent = s.obs.connected ? 'OBS pripojené' : `OBS: ${s.obs.error || 'nepripojené'}`;
@@ -377,7 +404,7 @@ function renderReadings(s) {
     : `OCR vypnuté: ${o.error || 'nedostupné'}. Appka vtedy iba sleduje zmenu skóre a pýta sa.`;
   const r = o.readings || {}, st = r.state || {};
   const rows = [
-    ['Tretina', st.period, r.period], ['Čas', st.clock, r.clock],
+    ['Tímy', r.teams, null], ['Tretina', st.period, r.period], ['Čas', st.clock, r.clock],
     ['Skóre', st.score ? st.score.join(' : ') : null, r.score], ['Banner', null, r.banner],
     ['Ovládaný hráč', r.controlledPlayer, r.controlled],
     ['Hráči podľa farieb', (r.userPlayers || []).map(m =>

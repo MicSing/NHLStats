@@ -54,11 +54,14 @@ public class IngestController : ControllerBase
         return context == null ? NotFound() : Ok(context);
     }
 
-    /// <summary>Submits a batch of event proposals; idempotent per ClientEventId.</summary>
+    /// <summary>
+    /// Submits a batch of events; idempotent per ClientEventId. With <c>apply</c> (live mode) they are written
+    /// right away, otherwise (test mode) they wait for an admin as proposals.
+    /// </summary>
     [HttpPost("matches/{matchId:int}/events")]
     public async Task<IActionResult> SubmitEvents(int matchId, IngestEventBatchDto dto)
     {
-        var (results, error) = await _service.SubmitAsync(matchId, ApiKeyId, dto.Events ?? []);
+        var (results, error) = await _service.SubmitAsync(matchId, ApiKeyId, dto.Events ?? [], dto.Apply);
         if (error != null) return error.Contains("not found") ? NotFound(new { error }) : BadRequest(new { error });
         return Ok(new { results });
     }

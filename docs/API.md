@@ -1053,8 +1053,9 @@ Machine clients such as the Collector app (`collector/`) authenticate with an AP
 |---|---|---|
 | GET | `/api/ingest/whoami` | Key id and name. |
 | GET | `/api/ingest/matches` | Unfinished matches of active seasons. |
+| GET | `/api/ingest/matches/next?exclude=1,2` | The match to be played next: in progress first, then by date (undated last) and match number. `exclude` skips matches the Collector already finished. 404 when none is left. |
 | GET | `/api/ingest/matches/{matchId}/context` | Match, users with positions, hosted team roster. |
-| POST | `/api/ingest/matches/{matchId}/events` | Body `{ "events": [ … ] }`, max 100. Idempotent per `clientEventId` and key. |
+| POST | `/api/ingest/matches/{matchId}/events` | Body `{ "events": [ … ], "apply": false }`, max 100. Idempotent per `clientEventId` and key. With `apply: true` (live mode) each new event is confirmed right away; a result then has `applied`, or `applyError` when it stays a proposal. |
 | GET | `/api/ingest/matches/{matchId}/events` | Proposals for the match with review status. |
 
 Event fields: `clientEventId` (required, ≤64), `eventType` (`Goal`, `Penalty`, `PeriodChange`, `MatchEnd`, `ShootoutGoal`),

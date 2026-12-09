@@ -109,3 +109,8 @@ def test_resolve_aliases_and_fuzzy_match():
     assert wzrd["userId"] == 11 and wzrd["rosterPlayerId"] == 2
     assert match_alias("WZRO", entries) is None              # short names must match exactly
     assert match_alias("GOGUEN", entries) is None
+
+
+def test_goal_banner_with_misread_keyword():
+    # Read on a full-HD frame of a recording: 'GOAL[1]' came out as 'GQOALI1)'.
+    assert parse_banner("PITTSY\nGQOALI1)") == {"type": "goal", "names": ["PITTSY"]}

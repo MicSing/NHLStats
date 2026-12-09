@@ -1,0 +1,154 @@
+import io
+
+from PIL import Image
+
+from nhlcollector.runlog import RunLog
+from nhlcollector.runner import MatchRunner, confidence
+from nhlcollector.vision import FrameWatcher, QuestionQueue, RegionStore
+
+USERS = [{"userId": 10, "name": "Michal", "position": "C"}, {"userId": 11, "name": "Peter", "position": "LD"}]
+ROSTER = [{"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"},
+          {"rosterPlayerId": 2, "firstName": "Cale", "surname": "Makar", "position": "D"}]
+MATCHES = {
+    101: {"id": 101, "matchNumber": 1, "homeTeamShortName": "ITC", "awayTeamShortName": "WIZ"},
+    102: {"id": 102, "matchNumber": 2, "homeTeamShortName": "WIZ", "awayTeamShortName": "ITC"},
+}
+
+
+class FakeClient:
+    def __init__(self):
+        self.submitted: list[tuple[int, dict, bool]] = []
+
+    def next_match(self, exclude=None):
+        return next((m for i, m in MATCHES.items() if i not in (exclude or [])), None)
+
+    def context(self, match_id):
+        return {"match": MATCHES[match_id], "hostedIsHome": True, "users": USERS, "roster": ROSTER}
+
+    def submit_events(self, match_id, events, *, apply=False):
+        self.submitted += [(match_id, e, apply) for e in events]
+        return [{"clientEventId": e["clientEventId"], "proposalId": i, "duplicate": False, "error": None,
+                 "applied": apply} for i, e in enumerate(events)]
+
+
+class NoCapture:
+    media_dir = None
+
+    def capture(self, label):
+        return None
+
+
+class FakeReader:
+    available = True
+
+    def __init__(self, script):
+        self.script = iter(script)
+        self.current = {}
+
+    def read(self, image, region, mode):
+        if region.name == "period":
+            self.current = next(self.script, {})
+        return self.current.get(region.name)
+
+
+def jpeg(shade):
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 180), (shade, shade, shade)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def run(script, tmp_path, **kw):
+    frames = iter([jpeg(20 + 40 * bool(s.get("banner"))) for s in script])
+    clock = {"t": 1000.0}
+    watcher = FrameWatcher(lambda: next(frames, None), RegionStore(tmp_path / "r.json"),
+                           QuestionQueue(clock=lambda: clock["t"]), reader=FakeReader(script))
+    watcher.now = lambda: clock["t"]
+    watcher.teams_every = 1
+    client = FakeClient()
+    said = []
+    log = RunLog(tmp_path, echo=said.append)
+    runner = MatchRunner(client, watcher, bridge=NoCapture(), data_dir=tmp_path, log=log, apply=kw.pop("apply", True),
+                         auto_after=kw.pop("auto_after", 5), **kw)
+    runner.start()
+    for _ in script:
+        watcher.tick()
+        clock["t"] += 1
+    return runner, client, said
+
+
+BOARD = {"teams": "ITC WIZ", "period": "1st", "clock": "20:00", "score": "0 0"}
+
+
+def test_other_teams_on_screen_are_an_error_and_nothing_is_recorded(tmp_path):
+    script = [{**BOARD, "teams": "TOR MTL"}] * 10
+    runner, client, said = run(script, tmp_path)
+    assert runner.state == "waiting"
+    assert runner.error and "TOR – MTL" in runner.error and "#1 ITC – WIZ" in runner.error
+    assert sum("CHYBA" in s for s in said) == 1  # reported once, not every second
+    assert client.submitted == []
+
+
+def test_swapped_home_and_away_is_reported(tmp_path):
+    runner, _, said = run([{**BOARD, "teams": "WIZ ITC"}] * 10, tmp_path)
+    assert runner.state == "waiting" and "home_first" in runner.error
+
+
+def test_matching_teams_start_the_match_and_goals_are_written_automatically(tmp_path):
+    script = [BOARD] * 3 + [
+        {**BOARD, "clock": "15:00"},
+        {**BOARD, "clock": "14:59"},
+        {**BOARD, "clock": "14:58", "score": "1 0"},
+        {**BOARD, "clock": "14:58", "score": "1 0"},
+        {**BOARD, "clock": "14:57", "score": "1 0", "banner": "GOAL MACKINNON  Assist: MAKAR"},
+    ] + [{**BOARD, "clock": "14:50", "score": "1 0"}] * 6
+    runner, client, said = run(script, tmp_path)
+    assert runner.state == "active" and runner.recorder.match_id == 101
+    goals = [e for _, e, _ in client.submitted if e["eventType"] == "Goal"]
+    assert len(goals) == 1
+    goal = goals[0]
+    assert goal["userId"] == 10 and goal["rosterPlayerId"] == 1
+    assert goal["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
+    assert goal["gameClock"] == "14:58" and goal["confidence"] in ("High", "Medium")
+    assert all(apply for _, _, apply in client.submitted)  # live mode writes directly
+    assert any("Začal sa zápas #1" in s for s in said)
+
+
+def test_test_mode_only_proposes(tmp_path):
+    script = [BOARD] * 5 + [{**BOARD, "score": "0 1"}] * 8
+    _, client, _ = run(script, tmp_path, apply=False)
+    assert client.submitted and not any(apply for _, _, apply in client.submitted)
+    assert any(e["eventType"] == "Goal" and e["isOpponent"] for _, e, _ in client.submitted)
+
+
+def test_final_moves_on_to_the_next_match(tmp_path):
+    script = [BOARD] * 3 + [{**BOARD, "period": "3rd", "clock": "0:01"}] * 2 \
+        + [{**BOARD, "period": "Final", "clock": ""}] * 4 \
+        + [{**BOARD, "teams": "WIZ ITC", "period": "1st", "clock": "20:00"}] * 4
+    runner, client, said = run(script, tmp_path)
+    assert runner.finished_ids == [101]
+    assert any(e["eventType"] == "MatchEnd" and m == 101 for m, e, _ in client.submitted)
+    assert runner.state == "active" and runner.recorder.match_id == 102
+    assert (runner.log.dir / "summary.txt").read_text(encoding="utf-8").startswith("Zápas #1 ITC – WIZ")
+
+
+def test_explicit_match_list_and_end_of_list(tmp_path):
+    script = [{**BOARD, "teams": "WIZ ITC"}] * 3
+    runner, _, said = run(script, tmp_path, match_ids=[102])
+    assert runner.recorder.match_id == 102
+    runner.finished_ids.append(102)
+    runner._advance()
+    assert runner.state == "done" and runner.ended.is_set()
+
+
+def test_readings_and_frames_are_logged_for_tuning(tmp_path):
+    runner, _, _ = run([BOARD] * 3, tmp_path)
+    lines = (runner.log.dir / "readings.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3 and '"teams": "ITC WIZ"' in lines[0]
+    assert any(p.name.endswith("teams-sample.jpg") or "teams" in p.name for p in runner.log.frames.iterdir())
+
+
+def test_confidence():
+    assert confidence({"kind": "opp_goal"}) == "High"
+    assert confidence({"kind": "goal", "userId": 1, "rosterPlayerId": 2, "userSure": True}) == "High"
+    assert confidence({"kind": "goal", "userId": 1, "rosterPlayerId": 2, "userSure": False}) == "Medium"
+    assert confidence({"kind": "goal"}) == "Low"
