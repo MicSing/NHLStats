@@ -147,6 +147,27 @@ def test_readings_and_frames_are_logged_for_tuning(tmp_path):
     assert any(p.name.endswith("teams-sample.jpg") or "teams" in p.name for p in runner.log.frames.iterdir())
 
 
+def test_recorded_events_get_a_black_box_clip(tmp_path):
+    from nhlcollector.blackbox import FrameBuffer
+
+    script = [BOARD] * 5 + [{**BOARD, "score": "0 1"}] * 8
+    frames = iter([jpeg(20) for _ in script])
+    clock = {"t": 1000.0}
+    watcher = FrameWatcher(lambda: next(frames, None), RegionStore(tmp_path / "r.json"),
+                           QuestionQueue(clock=lambda: clock["t"]), reader=FakeReader(script))
+    watcher.now = lambda: clock["t"]
+    watcher.buffer = FrameBuffer(seconds=30, ffmpeg=None)
+    runner = MatchRunner(FakeClient(), watcher, NoCapture(), data_dir=tmp_path, log=RunLog(tmp_path, echo=lambda m: None),
+                         apply=True, auto_after=5)
+    runner.start()
+    for _ in script:
+        watcher.tick()
+        clock["t"] += 1
+    watcher.buffer.flush()
+    clips = sorted(p.name for p in (tmp_path / "match-101" / "clips").iterdir())
+    assert any(name.endswith("-goal") for name in clips)
+
+
 def test_confidence():
     assert confidence({"kind": "opp_goal"}) == "High"
     assert confidence({"kind": "goal", "userId": 1, "rosterPlayerId": 2, "userSure": True}) == "High"

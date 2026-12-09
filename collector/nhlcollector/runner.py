@@ -11,6 +11,7 @@ match shows on the screen, records it, and after the final whistle moves on to t
 from __future__ import annotations
 
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -24,6 +25,7 @@ from .recorder import Recorder, event_from_answer
 from .rings import resolve_colors
 from .runlog import TYPE_NAMES, RunLog
 from .session import CommandError
+from .video import format_time
 from .vision import FrameWatcher
 
 
@@ -79,6 +81,7 @@ class MatchRunner:
         self.team_aliases = team_aliases or {}
         self.configure = configure or (lambda w, ctx: None)
         self.video = video  # VideoSource when replaying a recording
+        self.buffer = watcher.buffer  # black box, when enabled
 
         self.state = "idle"
         self.expected: dict | None = None
@@ -180,6 +183,7 @@ class MatchRunner:
         self.watcher.reset(ctx)
         self.configure(self.watcher, ctx)
         recorder.game = self.watcher.game
+        recorder.on_recorded = lambda event, d=match_dir: self._clip(d / "clips", event["eventType"].lower())
         self.watcher.on_game_change = self._on_game_change
         self._game_verifier = MatchVerifier(ctx["match"], home_first=self.home_first, aliases=self.team_aliases,
                                             need=3, need_mismatch=6)
@@ -265,6 +269,16 @@ class MatchRunner:
         self.watcher.on_game_change = None
         self._advance()
 
+    # ─── black box ────────────────────────────────────────────────────────
+
+    def _clip(self, folder: Path, label: str, before: float = 20.0, after: float = 10.0) -> None:
+        """Saves the picture around now (the moment an event was recognised) from the black box."""
+        if self.buffer is None:
+            return
+        pos = self.video.position if self.video else None
+        stamp = format_time(pos).replace(":", "-") if pos is not None else f"{datetime.now():%H-%M-%S}"
+        self.buffer.clip(folder / f"{stamp}-{label}", self.watcher.now(), before=before, after=after)
+
     # ─── housekeeping ─────────────────────────────────────────────────────
 
     def on_no_frame(self) -> None:
@@ -281,6 +295,8 @@ class MatchRunner:
                                               "Video skončilo pred koncom zápasu."))
                 self.recorder = None
             self.state = "done"
+            if self.buffer is not None:
+                self.buffer.flush()
             self.log.say(f"Video skončilo. Výstup behu: {self.log.dir}")
             self.ended.set()
 

@@ -278,3 +278,16 @@ def test_controlled_player_is_the_scorer_when_no_banner(tmp_path):
     q = w.questions.open()[0]
     assert q.suggestion["rosterPlayerId"] == 1 and q.suggestion["userId"] == 10
     assert "ovládaného" in q.text
+
+
+def test_assist_named_twice_counts_once(tmp_path):
+    script = [
+        {"period": "1st", "clock": "15:00", "score": "0 0"},
+        {"period": "1st", "clock": "14:59", "score": "0 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0", "banner": "GOAL MACKINNON  Assist: MAKAR, MAKAR"},
+    ]
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    assert w.questions.open()[0].suggestion["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
