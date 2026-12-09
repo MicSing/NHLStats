@@ -237,6 +237,66 @@ describe('MatchPage', () => {
         getSpy.mockRestore()
     })
 
+    describe('frequent player quick picks', () => {
+        function useFrequentPlayers() {
+            server.use(
+                rest.get(`${BASE}/api/seasons/1/stats/frequent-players`, (_req, res, ctx) =>
+                    res(
+                        ctx.json([
+                            {
+                                userId: 1,
+                                players: [
+                                    { rosterPlayerId: 1, firstName: 'Connor', surname: 'McDavid', count: 4 },
+                                    // Not on this season's roster: must not be offered.
+                                    { rosterPlayerId: 99, firstName: 'Ghost', surname: 'Player', count: 2 },
+                                ],
+                            },
+                        ]),
+                    ),
+                ),
+            )
+        }
+
+        test('shows the user\'s most frequent roster players above the search', async () => {
+            useFrequentPlayers()
+            renderMatchPage()
+            const group = await screen.findByRole('group', { name: /frequent players/i })
+            expect(within(group).getByRole('button', { name: /mcdavid/i })).toBeInTheDocument()
+            expect(within(group).queryByRole('button', { name: /ghost/i })).not.toBeInTheDocument()
+        })
+
+        test('clicking a quick pick selects the player so Goal records them', async () => {
+            useFrequentPlayers()
+            const user = userEvent.setup()
+            const postSpy = vi.spyOn(apiClient, 'post')
+            renderMatchPage()
+            const group = await screen.findByRole('group', { name: /frequent players/i })
+
+            await user.click(within(group).getByRole('button', { name: /mcdavid/i }))
+            expect(screen.getByRole('button', { name: /clear player selection/i })).toBeInTheDocument()
+            await user.click(screen.getByRole('button', { name: /^goal$/i }))
+
+            expect(postSpy).toHaveBeenCalledWith(
+                expect.stringMatching(/\/api\/usermatches\/1\/goals$/),
+                expect.objectContaining({ rosterPlayerId: 1, goalType: 'Regular' }),
+            )
+            postSpy.mockRestore()
+        })
+
+        test('shows no quick picks when the user has none yet this season', async () => {
+            renderMatchPage()
+            expect(await screen.findByText('Player One')).toBeInTheDocument()
+            expect(screen.queryByRole('group', { name: /frequent players/i })).not.toBeInTheDocument()
+        })
+
+        test('hides quick picks when not authenticated', async () => {
+            useFrequentPlayers()
+            renderMatchPage({ authenticated: false })
+            expect(await screen.findByText('Player One')).toBeInTheDocument()
+            expect(screen.queryByRole('group', { name: /frequent players/i })).not.toBeInTheDocument()
+        })
+    })
+
     describe('season without plus/minus points', () => {
         test('hides the Negative and Positive point rows but keeps Neutral', async () => {
             useSeasonWithoutPoints()

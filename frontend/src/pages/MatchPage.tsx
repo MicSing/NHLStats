@@ -9,7 +9,7 @@ import type {
     UserMatchGoal,
     UserMatchPenalty,
 } from '../types/userMatch'
-import type { RosterPlayer } from '../types/roster'
+import type { RosterPlayer, UserFrequentPlayers } from '../types/roster'
 import type { PointReason } from '../types/pointReason'
 import type { Season } from '../types/season'
 import apiClient from '../services/apiClient'
@@ -59,6 +59,8 @@ export default function MatchPage() {
     const [events, setEvents] = useState<MatchEvent[]>([])
     const [userMatchData, setUserMatchData] = useState<UserMatchData[]>([])
     const [roster, setRoster] = useState<RosterPlayer[]>([])
+    // userId → that user's most frequently recorded roster players this season (max 5)
+    const [frequentPlayers, setFrequentPlayers] = useState<Record<number, RosterPlayer[]>>({})
     const [pointReasons, setPointReasons] = useState<PointReason[]>([])
     const [loading, setLoading] = useState(true)
     const [resetting, setResetting] = useState(false)
@@ -98,6 +100,10 @@ export default function MatchPage() {
                         apiClient.get<Season>(`/api/seasons/${seasonId}`),
                         apiClient.get<RosterPlayer[]>(`/api/seasons/${seasonId}/roster`),
                         apiClient.get<PointReason[]>('/api/pointreasons'),
+                        // Quick picks are a convenience: the page works without them.
+                        apiClient
+                            .get<UserFrequentPlayers[]>(`/api/seasons/${seasonId}/stats/frequent-players`)
+                            .catch(() => [] as UserFrequentPlayers[]),
                     ])
                     : Promise.resolve(null),
             ])
@@ -105,9 +111,21 @@ export default function MatchPage() {
             setMatch(matchData)
             setEvents(eventsData)
             if (staticData) {
-                const [seasonData, rosterData, reasons] = staticData
+                const [seasonData, rosterData, reasons, frequent] = staticData
                 setSeason(seasonData)
                 setRoster(rosterData)
+                // Only offer players on this season's roster, in the order the API ranked them.
+                const rosterById = new Map(rosterData.map((r) => [r.id, r]))
+                setFrequentPlayers(
+                    Object.fromEntries(
+                        (frequent ?? []).map((u) => [
+                            u.userId,
+                            u.players
+                                .map((p) => rosterById.get(p.rosterPlayerId))
+                                .filter((r): r is RosterPlayer => r !== undefined),
+                        ]),
+                    ),
+                )
                 setPointReasons(reasons)
             }
             setUserMatchData(details)
@@ -381,6 +399,7 @@ export default function MatchPage() {
                             goals={goals}
                             penalties={penalties}
                             roster={roster}
+                            frequentPlayers={frequentPlayers[userMatch.userId] ?? []}
                             pointReasons={pointReasons}
                             allUserMatches={userMatchData.map((d) => d.userMatch)}
                             isAuth={!!token}

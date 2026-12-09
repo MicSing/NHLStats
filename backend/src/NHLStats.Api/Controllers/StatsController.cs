@@ -85,6 +85,19 @@ public class SeasonStatsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>GET /api/seasons/{seasonId}/stats/frequent-players</summary>
+    /// <remarks>
+    /// Returns, for each user, up to 5 roster players they recorded most often (goals and
+    /// penalties) in the season, including its parent/playoff seasons. Used as quick picks on
+    /// the match page.
+    /// </remarks>
+    [HttpGet("frequent-players")]
+    public async Task<IActionResult> GetFrequentPlayers(int seasonId)
+    {
+        var result = await _rosterStats.GetFrequentPlayersByUserAsync(seasonId);
+        return Ok(result);
+    }
+
     /// <summary>GET /api/seasons/{seasonId}/stats/user-totals</summary>
     /// <remarks>Returns per-user total goals and penalties for a season.</remarks>
     [HttpGet("user-totals")]

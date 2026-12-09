@@ -127,6 +127,64 @@ public class RosterStatsService : IRosterStatsService
             .ToList();
     }
 
+    public async Task<IEnumerable<UserFrequentPlayersDto>> GetFrequentPlayersByUserAsync(int seasonId, int limit = 5)
+    {
+        // A playoff season continues its parent season, so both count as the season being played.
+        var rootSeasonId = await _db.Seasons
+            .Where(s => s.Id == seasonId)
+            .Select(s => s.ParentSeasonId ?? s.Id)
+            .FirstOrDefaultAsync();
+        if (rootSeasonId == 0) return Enumerable.Empty<UserFrequentPlayersDto>();
+
+        var seasonIds = await _db.Seasons
+            .Where(s => s.Id == rootSeasonId || s.ParentSeasonId == rootSeasonId)
+            .Select(s => s.Id)
+            .ToListAsync();
+
+        var goals = await _db.UserMatchGoals
+            .AsNoTracking()
+            .Where(g => seasonIds.Contains(g.UserMatch!.SeasonId))
+            .GroupBy(g => new { g.UserMatch!.UserId, g.RosterPlayerId })
+            .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Sum(x => x.Count) })
+            .ToListAsync();
+
+        var penalties = await _db.UserMatchPenalties
+            .AsNoTracking()
+            .Where(p => seasonIds.Contains(p.UserMatch!.SeasonId))
+            .GroupBy(p => new { p.UserMatch!.UserId, p.RosterPlayerId })
+            .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Sum(x => x.Count) })
+            .ToListAsync();
+
+        var totals = goals.Concat(penalties)
+            .GroupBy(x => new { x.UserId, x.RosterPlayerId })
+            .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Sum(x => x.Total) })
+            .Where(x => x.Total > 0)
+            .ToList();
+        if (totals.Count == 0) return Enumerable.Empty<UserFrequentPlayersDto>();
+
+        var playerIds = totals.Select(t => t.RosterPlayerId).Distinct().ToList();
+        var players = await _db.RosterPlayers
+            .AsNoTracking()
+            .Where(rp => playerIds.Contains(rp.Id))
+            .ToDictionaryAsync(rp => rp.Id);
+
+        return totals
+            .Where(t => players.ContainsKey(t.RosterPlayerId))
+            .GroupBy(t => t.UserId)
+            .Select(g => new UserFrequentPlayersDto(
+                g.Key,
+                g.Select(t => (Total: t.Total, Player: players[t.RosterPlayerId]))
+                    .OrderByDescending(x => x.Total)
+                    .ThenBy(x => x.Player.Surname)
+                    .ThenBy(x => x.Player.FirstName)
+                    .Take(limit)
+                    .Select(x => new FrequentRosterPlayerDto(
+                        x.Player.Id, x.Player.FirstName, x.Player.Surname, x.Total))
+                    .ToList()))
+            .OrderBy(u => u.UserId)
+            .ToList();
+    }
+
     public async Task<IEnumerable<TopRosterPlayerDto>> GetAllPenaltyPlayersAsync(int seasonId)
     {
         var totals = await _db.UserMatchPenalties

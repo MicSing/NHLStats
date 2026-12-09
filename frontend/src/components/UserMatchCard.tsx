@@ -40,6 +40,8 @@ interface Props {
     goals: UserMatchGoal[]
     penalties: UserMatchPenalty[]
     roster: RosterPlayer[]
+    /** The user's most frequently recorded roster players this season, offered as quick picks. */
+    frequentPlayers?: RosterPlayer[]
     pointReasons: PointReason[]
     allUserMatches: UserMatch[]
     isAuth: boolean
@@ -60,6 +62,7 @@ export default function UserMatchCard({
     goals,
     penalties,
     roster,
+    frequentPlayers = [],
     pointReasons,
     allUserMatches,
     isAuth,
@@ -496,6 +499,38 @@ export default function UserMatchCard({
                         <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
                             {t('userMatchCard.playerActions')}
                         </h3>
+
+                        {/* Quick picks: the user's most frequent players this season */}
+                        {frequentPlayers.length > 0 && (
+                            <div
+                                role="group"
+                                aria-label={t('userMatchCard.frequentPlayers')}
+                                className="flex flex-wrap gap-1.5"
+                            >
+                                {frequentPlayers.map((player) => {
+                                    const isSelected = player.id === selectedRosterId
+                                    return (
+                                        <button
+                                            key={player.id}
+                                            type="button"
+                                            aria-pressed={isSelected}
+                                            title={`${player.firstName} ${player.surname}`}
+                                            onClick={() => {
+                                                setSelectedRosterId(player.id)
+                                                setPlayerSearch('')
+                                            }}
+                                            className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                                                isSelected
+                                                    ? 'bg-primary text-white border-primary'
+                                                    : 'bg-bg text-text border-border hover:border-primary hover:text-primary'
+                                            }`}
+                                        >
+                                            {player.surname}
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
 
                         {/* Player search — combobox style */}
                         <div className="relative">
