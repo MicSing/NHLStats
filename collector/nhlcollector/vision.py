@@ -41,6 +41,8 @@ DEFAULT_REGIONS = [
     Region("banner", "Banner (gól / asistencie / nájazd)", 0.060, 0.030, 0.150, 0.072),
     # Team abbreviations left of the score, one per row: tells which match is being played.
     Region("teams", "Tímy (skratky)", 0.064, 0.036, 0.042, 0.068),
+    # Bottom corner: names of the players who will probably fight. A first guess: calibrate it on a recording.
+    Region("fight", "Bitka (mená v rohu)", 0.010, 0.780, 0.300, 0.130),
     # Bottom left: number and name of the player the console is controlling ('33 H. DISPOSABLE').
     Region("controlled", "Ovládaný hráč", 0.040, 0.920, 0.110, 0.042),
 ]
@@ -230,6 +232,13 @@ class FrameWatcher:
         self.on_teams: Callable[[tuple[str, str] | None, str | None], None] | None = None
         self.on_tick_done: Callable[[], None] | None = None
         self.on_no_frame: Callable[[], None] | None = None  # no frame this tick (OBS gone, or the video ended)
+        # Fights: announced by names in the fight corner, decided by the rings (see fight.py).
+        from .fight import FightTracker
+        self.fights = FightTracker(window=25.0)
+        self.fight_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0, clock=lambda: self.now())
+        self._fight_reread_at: float | None = None
+        # A moment worth a black-box clip that is not an event yet (a fight being decided): (label, before, after).
+        self.on_moment: Callable[[str, float, float], None] | None = None
         # Black box (blackbox.FrameBuffer): every frame is kept for a few seconds; frames come in faster
         # than they are analysed, only every `analyze_every`-th goes through OCR.
         self.buffer = None
@@ -307,6 +316,7 @@ class FrameWatcher:
         self._score_question = None
         self.controlled, self._controlled_candidate = None, None
         self.user_players, self._tag_candidates = {}, {}
+        self.fights.current, self.fight_detector.baseline, self._fight_reread_at = None, None, None
         self.readings = {}
         if context is not None:
             self.context = context
@@ -325,6 +335,8 @@ class FrameWatcher:
         self.latest, self.latest_at = frame, time.time()  # wall clock: how fresh the page's picture is
         if self.buffer is not None:
             self.buffer.add(self.now(), frame)
+        if self.fights.current is not None and not self.waiting:
+            self._track_fight_rings(frame)
         self._grabs += 1
         if (self._grabs - 1) % max(self.analyze_every, 1):
             return
@@ -399,6 +411,7 @@ class FrameWatcher:
         self._ticks += 1
         if self.user_colors and self._ticks % self.ring_every == 1 % self.ring_every:
             self._track_colors(image, now)
+        raw_fight = self._read_fight_corner(image, now)
         raw_controlled = r.read(image, self.regions.get("controlled"), "line") if self.controlled_box else None
         self._track_controlled(raw_controlled, now)
 
@@ -408,6 +421,8 @@ class FrameWatcher:
         self.readings = {
             "period": raw_period, "clock": raw_clock, "score": raw_score, "controlled": raw_controlled,
             "teams": raw_teams or self.readings.get("teams"),
+            "fight": raw_fight,
+            "fightTracking": bool(self.fights.current),
             "controlledPlayer": (self.controlled or {}).get("label"),
             "userPlayers": [{"userId": uid, "color": self.user_colors.get(uid), "player": m["label"],
                              "ago": round(now - m["at"])} for uid, m in self.user_players.items()],
@@ -427,6 +442,8 @@ class FrameWatcher:
 
         if banner_text:
             self._on_banner(banner_text, frame)
+        if self.fights.due(now):
+            self._on_fight_decided(frame)
         if raw_teams and self.on_teams:
             from .matchcheck import parse_teams
             self.on_teams(parse_teams(raw_teams), self.game.period)
@@ -463,6 +480,73 @@ class FrameWatcher:
             "userSure": bool(user) and (self.controlled_user_id is not None or mem_uid is not None
                                         or user_for_player(player, users) is not None),
         }
+
+    # ─── fights ───────────────────────────────────────────────────────────
+
+    def _read_fight_corner(self, image, now: float) -> str | None:
+        """Reads the fight corner when it changes (and once more when it has settled); announces a possible fight."""
+        from .fight import parse_fight_names
+        from .ocr import find_players
+
+        region = self.regions.get("fight")
+        text = None
+        first = self.fight_detector.baseline is None
+        if self.fight_detector.feed(signature(image, region)) or first:
+            text = self.reader.read(image, region, "text")
+            self._fight_reread_at = now + 1.5
+        elif self._fight_reread_at and now >= self._fight_reread_at:
+            self._fight_reread_at = None
+            text = self.reader.read(image, region, "text")
+        names = parse_fight_names(text)
+        # Two names, or one of our roster: anything else in that corner is not a fight prompt.
+        roster = self.context.get("roster", [])
+        if len(names) >= 2 or any(find_players(n, roster) for n in names):
+            self.fights.announce(names, now)
+        return text
+
+    def _track_fight_rings(self, frame: bytes) -> None:
+        """While a possible fight is tracked: ring positions of every user on every black-box frame."""
+        if not (self.user_colors and self.pillow):
+            return
+        from PIL import Image
+
+        from .fight import ring_center
+        from .rings import find_rings, hue_band
+
+        try:
+            image = Image.open(io.BytesIO(frame))
+            image.load()
+        except Exception:  # noqa: BLE001
+            return
+        bands = {}
+        for uid, color in self.user_colors.items():
+            try:
+                bands[str(uid)] = hue_band(color)
+            except ValueError:
+                continue
+        spots = find_rings(image, bands)
+        self.fights.add_rings(self.now(), {int(k): ring_center(box) for k, box in spots.items()})
+
+    def _on_fight_decided(self, frame: bytes) -> None:
+        r = self.fights.decide()
+        if self.on_moment:
+            self.on_moment("fight", self.fights.window + 5, 5)
+        users = self.context.get("users", [])
+        by_name = next((x for n in r["names"] if (x := self._resolve(n)) and x.get("userId")), None)
+        uid = r["userId"] if r["userId"] is not None else (by_name or {}).get("userId")
+        user = next((u for u in users if u["userId"] == uid), None)
+        if user is None:
+            return  # no ring and no name of ours: not our users' fight (or not a fight at all)
+        # The player: the name in the corner if it is this user's, else the last name read under their ring.
+        player_id = by_name["rosterPlayerId"] if by_name and by_name.get("userId") == uid else \
+            (self.user_players.get(uid) or {}).get("rosterPlayerId") or (by_name or {}).get("rosterPlayerId")
+        outcome = r["outcome"]
+        suggestion = {"kind": "fight", "userId": uid, "rosterPlayerId": player_id, "fightOutcome": outcome,
+                      "userSure": r["userId"] is not None, "clock": self.game.clock}
+        label = {"Won": "vyhral", "Lost": "prehral"}.get(outcome, "výsledok neviem")
+        who = user["name"] + (f" ({self._player_name(player_id)})" if player_id else "")
+        how = "podľa krúžku" if r["userId"] is not None else "podľa mena v rohu, krúžok som nevidel"
+        self.questions.ask("fight", f"Bitka: {who}, {label}? ({how})", frame, suggestion)
 
     def _track_colors(self, image, now: float) -> None:
         """Reads the name tag under each user's ring and remembers the player once read twice in a row."""

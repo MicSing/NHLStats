@@ -124,6 +124,22 @@ S Tesseractom appka sama číta skóre, čas a tretinu a bannery gólov:
 
 Všetko sú len návrhy: na stránke ich potvrdíš alebo opravíš a v NHLStats ich ešte schváli admin.
 
+## Bitky
+
+Keď sa schyľuje k bitke, hra ukáže v dolnom rohu mená hráčov. Appka ten roh sleduje (oblasť *Bitka* v
+kalibrácii; predvolene vľavo dole, nastav ju podľa nahrávky):
+
+1. Keď v rohu dvakrát po sebe prečíta dve mená (alebo meno z našej súpisky), začne sledovať možnú bitku.
+2. Počas nasledujúcich 25 sekúnd zaznamenáva na každom snímku polohu krúžkov používateľov.
+3. Bije sa používateľ, ktorého krúžok bolo vidno najčastejšie. Ak krúžok nevidno, rozhodne podľa mena v rohu.
+4. Výsledok sa odhadne z pohybu krúžku po bitke. Víťaz hneď odchádza na trestnú lavicu, takže sa krúžok
+   rýchlo pohne. Porazený leží na ľade a dvíha sa pomaly, takže krúžok ešte chvíľu stojí.
+5. Appka položí otázku *Bitka: Michal (Makar), vyhral?*. Uloží aj klip z čiernej skrinky s celou bitkou.
+
+Keď je výsledok známy, bitka sa zapíše po čase sama ako ostatné udalosti, s istotou *Medium* (krúžok
+videný) alebo *Low* (iba meno). Keď výsledok nevidno, otázka počká na teba. Ten istý nápis hneď po
+bitke sa nepočíta ako ďalšia bitka.
+
 ## Značkovanie hitov a bitiek
 
 Hit ani bitka nemusia mať na obrazovke nápis. Aby sa ich appka naučila rozpoznať (a vedeli sme merať,

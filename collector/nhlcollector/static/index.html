@@ -20,6 +20,8 @@
   .runstatus.bad { color: var(--bad); background: rgba(248,81,73,.12); }
   .region.teams { border-color: #c678dd; background: rgba(198,120,221,.08); }
   .region.teams span { background: #c678dd; }
+  .region.fight { border-color: #e06c75; background: rgba(224,108,117,.08); }
+  .region.fight span { background: #e06c75; }
   .pill.ok { color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
@@ -111,6 +113,7 @@
         <button class="ghost" data-cal="clock">Čas</button>
         <button class="ghost" data-cal="banner">Banner</button>
         <button class="ghost" data-cal="teams">Tímy</button>
+        <button class="ghost" data-cal="fight">Bitka</button>
         <button class="ghost" data-cal="controlled" hidden>Ovládaný hráč</button>
         <button class="ghost" id="calCancel" hidden>Zrušiť</button>
       </div>
@@ -407,6 +410,7 @@ function renderReadings(s) {
     ['Tímy', r.teams, null], ['Tretina', st.period, r.period], ['Čas', st.clock, r.clock],
     ['Skóre', st.score ? st.score.join(' : ') : null, r.score], ['Banner', null, r.banner],
     ['Ovládaný hráč', r.controlledPlayer, r.controlled],
+    ['Bitka (roh)', r.fightTracking ? 'sledujem krúžky' : null, r.fight],
     ['Hráči podľa farieb', (r.userPlayers || []).map(m =>
       `${(s.users.find(u => u.userId === m.userId) || {}).name || m.userId} (${m.color}): ${m.player}, pred ${m.ago} s`).join(' · ') || null, null],
   ];
