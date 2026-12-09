@@ -39,6 +39,8 @@ DEFAULT_REGIONS = [
     Region("clock", "Čas", 0.190, 0.045, 0.070, 0.031),
     Region("period", "Tretina", 0.190, 0.072, 0.063, 0.023),
     Region("banner", "Banner (gól / asistencie / nájazd)", 0.060, 0.030, 0.150, 0.072),
+    # Team abbreviations left of the score, one per row: tells which match is being played.
+    Region("teams", "Tímy (skratky)", 0.064, 0.036, 0.042, 0.068),
     # Bottom left: number and name of the player the console is controlling ('33 H. DISPOSABLE').
     Region("controlled", "Ovládaný hráč", 0.040, 0.920, 0.110, 0.042),
 ]

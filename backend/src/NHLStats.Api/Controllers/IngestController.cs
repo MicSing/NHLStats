@@ -29,6 +29,23 @@ public class IngestController : ControllerBase
     [HttpGet("matches")]
     public async Task<IActionResult> GetOpenMatches() => Ok(await _service.GetOpenMatchesAsync());
 
+    /// <summary>
+    /// The match to be played next. <c>exclude</c> (comma-separated ids) skips matches the Collector
+    /// already finished whose end an admin has not confirmed yet. 404 when no open match is left.
+    /// </summary>
+    [HttpGet("matches/next")]
+    public async Task<IActionResult> GetNextMatch([FromQuery] string? exclude)
+    {
+        var excludeIds = (exclude ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => int.TryParse(x, out var id) ? id : (int?)null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+        var next = await _service.GetNextMatchAsync(excludeIds);
+        return next == null ? NotFound(new { error = "No open match left in an active season." }) : Ok(next);
+    }
+
     /// <summary>Users (with positions) and the hosted team's roster for a match.</summary>
     [HttpGet("matches/{matchId:int}/context")]
     public async Task<IActionResult> GetContext(int matchId)

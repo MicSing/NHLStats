@@ -138,7 +138,7 @@ class TesseractReader:
             self.error = "Tesseract nie je nainštalovaný" if "not installed" in str(exc) or isinstance(exc, ImportError) else str(exc)
 
     def read(self, image, region, mode: str) -> str | None:
-        """Text in a region. Modes: 'clock', 'period', 'line' (one line of text), 'tag' (name tag on the ice), 'text' (banners), 'score'."""
+        """Text in a region. Modes: 'clock', 'period', 'line' (one line of text), 'tag' (name tag on the ice), 'text' (banners), 'score', 'teams'."""
         if not self.available:
             return None
         w, h = image.size
@@ -147,6 +147,8 @@ class TesseractReader:
         try:
             if mode == "score":
                 return self._score(crop)
+            if mode == "teams":
+                return self._teams(crop)
             if mode == "text":
                 return self._tess.image_to_string(clean_crop(crop), config="--psm 6").strip()
             if mode == "tag":  # small name tag under a player's ring
@@ -173,6 +175,29 @@ class TesseractReader:
             return " ".join(rows) if all(rows) else None
         return self._tess.image_to_string(
             clean_crop(crop), config="--psm 7 -c tessedit_char_whitelist=0123456789-: ").strip()
+
+    def _teams(self, crop) -> str | None:
+        """
+        Team abbreviations of a stacked scoreboard, top row first ('ITC WIZ'). Each row is read at a
+        few scales and the most common answer wins: one scale alone drops a letter now and then.
+        """
+        from collections import Counter
+
+        half = crop.height // 2
+        rows = []
+        for row in (crop.crop((0, 0, crop.width, half)), crop.crop((0, half, crop.width, crop.height))):
+            votes: Counter[str] = Counter()
+            for scale in (4, 3, 2):
+                text = self._tess.image_to_string(
+                    tight(clean_crop(row, scale=scale)),
+                    config="--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ").strip()
+                if 2 <= len(text) <= 4 and text.isalpha():
+                    votes[text] += 1
+            if not votes:
+                return None
+            best = max(votes.items(), key=lambda kv: (kv[1], len(kv[0])))[0]  # a tie goes to the longer read
+            rows.append(best)
+        return " ".join(rows)
 
     def _digits(self, crop) -> str:
         """
