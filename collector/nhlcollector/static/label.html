@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collector – značkovanie</title>
+<style>
+  :root { --bg: #0f1419; --panel: #182029; --panel-2: #1f2a35; --line: #2c3a48; --text: #e6edf3; --muted: #8b9bab;
+          --accent: #4cb2ff; --bad: #f85149; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 16px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  video { width: 100%; background: #000; border-radius: 6px; display: block; }
+  .muted { color: var(--muted); } .err { color: var(--bad); }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  kbd { font: 12px ui-monospace, monospace; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; }
+  li { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  li.last { background: rgba(76,178,255,.1); }
+  li .t { font-family: ui-monospace, monospace; cursor: pointer; color: var(--accent); }
+  select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px; font: inherit; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .counts span { margin-right: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Značkovanie</h1>
+  <span class="muted counts" id="counts"></span>
+</header>
+<main>
+  <section>
+    <video id="v" src="/video" controls preload="metadata"></video>
+    <p class="err" id="verr" hidden>Prehliadač toto video nevie prehrať. Prebaľ ho bez prekódovania: <code>ffmpeg -i nahravka.mkv -c copy nahravka.mp4</code></p>
+    <div class="bar">
+      <button data-kind="hit">Hit <kbd>H</kbd></button>
+      <button data-kind="fight">Bitka <kbd>F</kbd></button>
+      <button data-kind="goal">Gól <kbd>G</kbd></button>
+      <button data-kind="penalty">Trest <kbd>P</kbd></button>
+      <button data-kind="other">Iné <kbd>O</kbd></button>
+      <span class="muted">rýchlosť <b id="rate">1×</b></span>
+    </div>
+    <p class="muted">
+      Značka sa uloží v čase, keď stlačíš kláves (pri hite stlač v momente nárazu, pokojne pauza a krok späť).
+      <kbd>1</kbd>–<kbd>7</kbd> farba hráča, ktorý to spravil (krúžok), k poslednej značke ·
+      <kbd>Medzera</kbd> pauza · <kbd>←</kbd>/<kbd>→</kbd> ±5 s · <kbd>,</kbd>/<kbd>.</kbd> ±0,2 s ·
+      <kbd>[</kbd>/<kbd>]</kbd> rýchlosť · <kbd>Backspace</kbd> zmaže poslednú značku.
+    </p>
+    <p class="muted" id="colorKeys"></p>
+  </section>
+  <section>
+    <h2 class="muted" style="font-size:13px;margin:0 0 8px">Značky</h2>
+    <ul id="list"></ul>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const v = $('#v');
+let data = { kinds: {}, colors: [], marks: [] }, lastId = null;
+const CSS = { red: '#f0483e', orange: '#f59e0b', yellow: '#facc15', green: '#22c55e', cyan: '#22d3ee', blue: '#3b82f6', pink: '#ec4899' };
+const fmt = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(Math.floor(t) % 60).padStart(2, '0')}.${String(Math.floor((t % 1) * 10))}`;
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function load() { data = await api('/api/marks'); render(); }
+
+function render() {
+  $('#title').textContent = `Značkovanie: ${data.video}`;
+  $('#colorKeys').innerHTML = data.colors.map((c, i) => `<kbd>${i + 1}</kbd> <span class="dot" style="background:${CSS[c] || c}"></span>${c}`).join(' · ');
+  const counts = {};
+  data.marks.forEach(m => counts[m.kind] = (counts[m.kind] || 0) + 1);
+  $('#counts').innerHTML = Object.entries(data.kinds).map(([k, n]) => `<span>${n}: ${counts[k] || 0}</span>`).join('');
+  const ul = $('#list'); ul.innerHTML = '';
+  if (!data.marks.length) { ul.innerHTML = '<li class="muted">Zatiaľ nič.</li>'; return; }
+  for (const m of data.marks) {
+    const li = document.createElement('li');
+    if (m.id === lastId) li.className = 'last';
+    li.innerHTML = `<span class="t">${fmt(m.t)}</span>
+      <span><select data-f="kind">${Object.entries(data.kinds).map(([k, n]) => `<option value="${k}" ${k === m.kind ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select data-f="color"><option value="">kto: neviem</option>${data.colors.map(c => `<option value="${c}" ${c === m.color ? 'selected' : ''}>${c}</option>`).join('')}</select></span>
+      <button title="Zmazať">✕</button>`;
+    li.querySelector('.t').onclick = () => { v.currentTime = Math.max(0, m.t - 3); v.play(); };
+    li.querySelectorAll('select').forEach(sel => sel.onchange = async () => { await api(`/api/marks/${m.id}`, { [sel.dataset.f]: sel.value || null }); load(); });
+    li.querySelector('button').onclick = async () => { await api(`/api/marks/${m.id}`, { delete: true }); load(); };
+    ul.appendChild(li);
+  }
+  ul.querySelector('.last')?.scrollIntoView({ block: 'nearest' });
+}
+
+async function mark(kind) { const m = await api('/api/marks', { t: v.currentTime, kind }); lastId = m.id; load(); }
+document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => mark(b.dataset.kind));
+
+const KEYS = { h: 'hit', f: 'fight', g: 'goal', p: 'penalty', o: 'other' };
+document.addEventListener('keydown', async e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (KEYS[k]) { e.preventDefault(); mark(KEYS[k]); }
+  else if (/^[1-9]$/.test(k) && lastId && data.colors[+k - 1]) { await api(`/api/marks/${lastId}`, { color: data.colors[+k - 1] }); load(); }
+  else if (k === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+  else if (k === 'arrowleft') { e.preventDefault(); v.currentTime -= 5; }
+  else if (k === 'arrowright') { e.preventDefault(); v.currentTime += 5; }
+  else if (k === ',') v.currentTime -= 0.2;
+  else if (k === '.') v.currentTime += 0.2;
+  else if (k === '[' || k === ']') { v.playbackRate = Math.min(4, Math.max(0.25, v.playbackRate * (k === ']' ? 2 : 0.5))); $('#rate').textContent = v.playbackRate + '×'; }
+  else if (k === 'backspace' && lastId) { e.preventDefault(); await api(`/api/marks/${lastId}`, { delete: true }); lastId = null; load(); }
+});
+v.addEventListener('error', () => $('#verr').hidden = false);
+load();
+</script>
+</body>
+</html>

@@ -27,6 +27,7 @@ class Recorder:
         self._server_status: dict[int, str] = {}
         self._lock = threading.Lock()
         self.game = None  # GameState from the frame watcher, when the scoreboard is being read
+        self.on_recorded = None  # called with each recorded event (the runner saves a clip of it)
 
     def on_game_change(self, kind: str, value) -> None:
         """Period changes and the final whistle read from the scoreboard become proposals automatically."""
@@ -64,6 +65,8 @@ class Recorder:
             event["mediaRef"] = self.obs.capture(event["eventType"].lower())
             event["_display"] = display  # kept locally for the web page, stripped before sending
             self.outbox.add(event)
+        if self.on_recorded:
+            self.on_recorded(event)
         self.flush()
         return event, display
 

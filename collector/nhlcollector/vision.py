@@ -230,6 +230,11 @@ class FrameWatcher:
         self.on_teams: Callable[[tuple[str, str] | None, str | None], None] | None = None
         self.on_tick_done: Callable[[], None] | None = None
         self.on_no_frame: Callable[[], None] | None = None  # no frame this tick (OBS gone, or the video ended)
+        # Black box (blackbox.FrameBuffer): every frame is kept for a few seconds; frames come in faster
+        # than they are analysed, only every `analyze_every`-th goes through OCR.
+        self.buffer = None
+        self.analyze_every = 1
+        self._grabs = 0
         # Every tick's raw readings, for tuning OCR on recordings (see runlog.py).
         self.on_readings: Callable[[dict, bytes], None] | None = None
         self.reader = reader
@@ -318,6 +323,11 @@ class FrameWatcher:
             return
         self.error = None
         self.latest, self.latest_at = frame, time.time()  # wall clock: how fresh the page's picture is
+        if self.buffer is not None:
+            self.buffer.add(self.now(), frame)
+        self._grabs += 1
+        if (self._grabs - 1) % max(self.analyze_every, 1):
+            return
         if not (self.pillow and self.detector_enabled):
             return
         from PIL import Image
@@ -581,8 +591,14 @@ class FrameWatcher:
                      userSure=scorer["userSure"], scorerLabel=scorer["label"])
             if scorer.get("source") == "controlled":
                 s["scorerSource"] = "controlled"
-            s["assists"] = [{"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]}
-                            for n in assist_names[:2] if (r := self._resolve(n)) and r["userId"]]
+            # One player can be named twice (gamertag and surname): keep each once, never the scorer.
+            assists, seen = [], {scorer["rosterPlayerId"]}
+            for n in assist_names:
+                r = self._resolve(n)
+                if r and r["userId"] and r["rosterPlayerId"] not in seen:
+                    seen.add(r["rosterPlayerId"])
+                    assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
+            s["assists"] = assists[:2]
         return s
 
     def _goal_text(self, s: dict, home: int, away: int) -> str:

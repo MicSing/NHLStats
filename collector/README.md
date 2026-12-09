@@ -77,6 +77,11 @@ nhlcollector --test --video zapasy.mp4 --match 101,102,103,104,105,106 --speed 0
 - `--start 1:23:45` začne od daného času, `--step 1` = sekundy videa medzi analyzovanými snímkami.
 - Lokálna stránka ukazuje pozíciu vo videu a stav (čakám na zápas / chyba / hrá sa).
 
+**Čierna skrinka.** Collector drží v pamäti posledných `--clip-seconds` (30) sekúnd obrazu, `--clip-fps` (5)
+snímok za sekundu; OCR z nich analyzuje jednu za `--step` sekúnd. Pri každej zapísanej udalosti uloží klip
+20 s pred a 10 s po do `match-<id>/clips/` (mp4 cez ffmpeg, inak priečinok snímok): je na ňom aj to, kto mal
+akú farbu krúžku pred gólom. `--clip-fps 0` čiernu skrinku vypne.
+
 Každý beh si uloží výstup do `collector-data/run-<dátum-čas>/`: `log.txt` (všetky hlásenia s časom vo videu),
 `readings.jsonl` (čo OCR prečítalo na každej snímke), `frames/` (snímka pri každej zmene skóre, tretiny,
 tímov a pri banneri, plus vzorka každé 2 minúty) a `summary.txt` (zapísané udalosti po zápasoch).
@@ -118,6 +123,22 @@ S Tesseractom appka sama číta skóre, čas a tretinu a bannery gólov:
 - V nájazdoch sa pri góle z bannera opýta, či skóroval náš hráč, a predvyplní ho.
 
 Všetko sú len návrhy: na stránke ich potvrdíš alebo opravíš a v NHLStats ich ešte schváli admin.
+
+## Značkovanie hitov a bitiek
+
+Hit ani bitka nemusia mať na obrazovke nápis. Aby sa ich appka naučila rozpoznať (a vedeli sme merať,
+ako presne), treba príklady:
+
+```bash
+nhlcollector label zapasy.mp4          # stránka s prehrávačom na http://localhost:8788
+nhlcollector label zapasy.mp4 --cut    # klip okolo každej značky (6 s pred, 3 s po, so zvukom)
+```
+
+Klávesy: **H** hit, **F** bitka, **G** gól, **P** trest, **O** iné, v momente, keď sa to stane (pokojne pauza
+a krok späť). **1–7** priradí poslednej značke farbu krúžku hráča, ktorý to spravil. Medzera pauza,
+←/→ ±5 s, `,`/`.` ±0,2 s, `[`/`]` rýchlosť, Backspace zmaže poslednú značku. Značky sú v
+`collector-data/labels/<video>.json`, klipy v `collector-data/labels/<video>/`. NHLStats ani API kľúč netreba.
+Ak prehliadač video neprehrá (napr. .mkv), prebaľ ho bez prekódovania: `ffmpeg -i in.mkv -c copy out.mp4`.
 
 ## Príkazy
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 
 from .api import ApiError, NhlStatsClient
+from .blackbox import FrameBuffer
 from .config import load_config
 from .obs import ObsBridge
 from .outbox import Outbox
@@ -73,7 +74,12 @@ def _match_ids(text: str | None) -> list[int] | None:
 
 
 def run(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="nhlcollector", description="Zápis udalostí zápasu do NHLStats.")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["label"]:
+        from .label import run_label
+        return run_label(argv[1:])
+    parser = argparse.ArgumentParser(prog="nhlcollector", description="Zápis udalostí zápasu do NHLStats.",
+                                     epilog="Označovanie hitov a bitiek na nahrávke: nhlcollector label <video>")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--match", help="Id zápasu alebo zoznam v poradí, ako idú za sebou (101,102,103). "
                                         "Inak sa ďalší zápas zistí z NHLStats.")
@@ -86,6 +92,10 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--step", type=float, default=1.0, help="Sekundy videa medzi analyzovanými snímkami.")
     parser.add_argument("--auto-after", type=float, default=20.0,
                         help="Po koľkých sekundách (hry) sa tip appky zapíše sám, ak ho nik neopraví (0 = nikdy).")
+    parser.add_argument("--clip-fps", type=float, default=5.0,
+                        help="Čierna skrinka: snímky za sekundu držané v pamäti pre klipy pri udalostiach (0 = vypnutá).")
+    parser.add_argument("--clip-seconds", type=float, default=30.0,
+                        help="Koľko sekúnd obrazu drží čierna skrinka (klip pri udalosti: 20 s pred, 10 s po).")
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
@@ -107,9 +117,12 @@ def run(argv: list[str] | None = None) -> None:
     else:
         print("OSTRÝ REŽIM: udalosti sa zapisujú priamo do NHLStats (opraviť ich vieš v detaile zápasu).")
 
+    # With the black box, frames come in at --clip-fps and every n-th is analysed (--step seconds apart).
+    frame_step = 1 / args.clip_fps if args.clip_fps > 0 else args.step
+    analyze_every = max(1, round(args.step / frame_step))
     video = None
     if args.video:
-        video = VideoSource(args.video, step=args.step, start=parse_time(args.start))
+        video = VideoSource(args.video, step=frame_step, start=parse_time(args.start))
         bridge = VideoBridge(video, cfg.data_dir)
         if not bridge.connect():
             sys.exit(f"Video sa nedá otvoriť: {bridge.error}")
@@ -125,10 +138,14 @@ def run(argv: list[str] | None = None) -> None:
     reader = TesseractReader()
     questions = QuestionQueue()
     watcher = FrameWatcher(bridge.grab_frame, RegionStore(cfg.data_dir / "regions.json"), questions, reader=reader)
+    watcher.analyze_every = analyze_every
+    watcher.interval = frame_step
+    if args.clip_fps > 0:
+        watcher.buffer = FrameBuffer(seconds=args.clip_seconds)
     if video:
         watcher.now = video.now
         questions.clock = video.now
-        watcher.interval = 0 if args.speed <= 0 else args.step / args.speed
+        watcher.interval = 0 if args.speed <= 0 else frame_step / args.speed
     log = RunLog(cfg.data_dir, position=(lambda: video.position) if video else (lambda: None))
     # A replay keeps its outboxes in the run folder: re-running a recording starts clean.
     data_dir = log.dir if video else cfg.data_dir
@@ -213,6 +230,8 @@ def run(argv: list[str] | None = None) -> None:
     finally:
         stop.set()
         watcher.stop()
+        if watcher.buffer is not None:
+            watcher.buffer.flush()
         if video:
             video.close()
         if server:
