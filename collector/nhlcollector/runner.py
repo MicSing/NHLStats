@@ -58,6 +58,8 @@ def confidence(suggestion: dict) -> str:
     kind = suggestion.get("kind", "")
     if kind.startswith("opp_"):
         return "High"
+    if kind == "fight":
+        return "Medium" if suggestion.get("userSure") else "Low"  # the outcome is read from movement: never High
     if suggestion.get("rosterPlayerId") and suggestion.get("userId"):
         return "High" if suggestion.get("userSure") else "Medium"
     return "Low"
@@ -185,6 +187,7 @@ class MatchRunner:
         recorder.game = self.watcher.game
         recorder.on_recorded = lambda event, d=match_dir: self._clip(d / "clips", event["eventType"].lower())
         self.watcher.on_game_change = self._on_game_change
+        self.watcher.on_moment = lambda label, before, after, d=match_dir: self._clip(d / "clips", label, before, after)
         self._game_verifier = MatchVerifier(ctx["match"], home_first=self.home_first, aliases=self.team_aliases,
                                             need=3, need_mismatch=6)
         self.recorder = recorder
@@ -224,6 +227,8 @@ class MatchRunner:
         now = self.watcher.now()
         for q in self.watcher.questions.open():
             if q.suggestion and (force or now - q.created_at >= self.auto_after):
+                if q.suggestion.get("kind") == "fight" and not q.suggestion.get("fightOutcome"):
+                    continue  # who won couldn't be seen: leave it to the operator (logged at the match end)
                 self._record_suggestion(q)
 
     def _record_suggestion(self, q) -> None:
@@ -234,7 +239,7 @@ class MatchRunner:
         except CommandError:
             # The user is known but not the player (or the like): record the event without the player.
             try:
-                event = event_from_answer(session, {k: s.get(k) for k in ("kind", "clock", "goalType")})
+                event = event_from_answer(session, {k: s.get(k) for k in ("kind", "clock", "goalType", "userId", "fightOutcome")})
             except CommandError as exc:
                 self.log.say(f"  Otázku „{q.text}“ sa nepodarilo zapísať: {exc}")
                 self.watcher.questions.resolve(q.id, "dismissed", str(exc))
@@ -267,6 +272,7 @@ class MatchRunner:
         self.finished_ids.append(recorder.match_id)
         self.recorder = None
         self.watcher.on_game_change = None
+        self.watcher.on_moment = None
         self._advance()
 
     # ─── black box ────────────────────────────────────────────────────────

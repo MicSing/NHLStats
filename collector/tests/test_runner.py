@@ -173,3 +173,9 @@ def test_confidence():
     assert confidence({"kind": "goal", "userId": 1, "rosterPlayerId": 2, "userSure": True}) == "High"
     assert confidence({"kind": "goal", "userId": 1, "rosterPlayerId": 2, "userSure": False}) == "Medium"
     assert confidence({"kind": "goal"}) == "Low"
+
+
+def test_fight_confidence_is_never_high():
+    from nhlcollector.runner import confidence
+    assert confidence({"kind": "fight", "userId": 1, "rosterPlayerId": 2, "fightOutcome": "Won", "userSure": True}) == "Medium"
+    assert confidence({"kind": "fight", "userId": 1, "fightOutcome": "Lost", "userSure": False}) == "Low"

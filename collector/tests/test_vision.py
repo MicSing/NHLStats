@@ -291,3 +291,33 @@ def test_assist_named_twice_counts_once(tmp_path):
     for _ in script:
         w.tick()
     assert w.questions.open()[0].suggestion["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
+
+
+def test_fight_names_then_ring_decide_a_won_fight(tmp_path):
+    # Names in the fight corner, then Michal's green ring stands still (the fight) and skates off (to the box).
+    script = [{"period": "2nd", "clock": "08:00", "score": "0 0", "fight": "MAKAR VS SMITH"} for _ in range(4)]
+    script += [{"period": "2nd", "clock": "08:00", "score": "0 0"} for _ in range(12)]
+    xs = [150] * 10 + [150, 175, 200, 225, 250, 275]
+    frames = []
+    for i, (step, x) in enumerate(zip(script, xs)):
+        img = Image.open(io.BytesIO(frame_for(step, i)))
+        if step.get("fight"):
+            ImageDraw.Draw(img).rectangle((5, 145, 90, 160), fill=(230, 230, 230))
+        ImageDraw.Draw(img).ellipse((x - 12, 80, x + 12, 90), outline=(40, 200, 60), width=2)
+        frames.append(jpeg(img))
+    it, clock = iter(frames), Clock()
+    w = FrameWatcher(lambda: next(it), RegionStore(tmp_path / "r.json"), QuestionQueue(clock=clock),
+                     reader=FakeReader(script))
+    w.now = clock
+    w.context = CTX
+    w.user_colors = {10: "green"}
+    w.fights.window = 12
+    moments = []
+    w.on_moment = lambda label, before, after: moments.append(label)
+    for i in range(len(script)):
+        clock.t = float(i)
+        w.tick()
+    q = next(q for q in w.questions.open() if q.kind == "fight")
+    s = q.suggestion
+    assert s["userId"] == 10 and s["rosterPlayerId"] == 2 and s["userSure"] and s["fightOutcome"] == "Won"
+    assert moments == ["fight"]
