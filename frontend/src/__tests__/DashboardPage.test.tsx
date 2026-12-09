@@ -1,6 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { rest } from 'msw'
+import { server } from '../mocks/server'
 import { AuthProvider } from '../context/AuthContext'
 import { ThemeProvider } from '../context/ThemeContext'
 import DashboardPage from '../pages/DashboardPage'
@@ -270,5 +272,74 @@ describe('DashboardPage', () => {
 
         const section = await screen.findByTestId('earnings-section')
         expect(section).toHaveTextContent(/all-time earnings/i)
+    })
+
+    describe('seasons without plus/minus points', () => {
+        const BASE = 'http://localhost:5000'
+        const seasonsWithNoPoints = [
+            { id: 1, name: '2023-24', hostedTeamId: 1, hostedTeamName: 'Boston Bruins', startedOn: '2023-10-01T00:00:00', status: 'Complete', parentSeasonId: null, leagueType: 'NHL', pointsEnabled: true },
+            { id: 2, name: '2024-25', hostedTeamId: 2, hostedTeamName: 'Edmonton Oilers', startedOn: '2024-10-01T00:00:00', status: 'Complete', parentSeasonId: null, leagueType: 'NHL', pointsEnabled: true },
+            { id: 3, name: 'Goals Only', hostedTeamId: 2, hostedTeamName: 'Edmonton Oilers', startedOn: '2025-10-01T00:00:00', status: 'Active', parentSeasonId: null, leagueType: 'NHL', pointsEnabled: false },
+        ]
+        const emptyDashboard = {
+            seasonStats: [], earningsBySeason: [], trendData: [], rosterScorers: [], rosterPenalized: [],
+            allTimeStats: [], allTimeEarnings: { userEarnings: [], totalCollected: 0, canBeCollected: 0, totalExpenses: 0 },
+            allTimePlusMinusTrend: [], allTimeRosterScorers: [], allTimeRosterPenalized: [],
+            bettingBalanceTrend: [], allTimeBettingBalanceTrend: [], betDeltaTrend: [], allTimeBetDeltaTrend: [],
+            plusMinusTrendBySeason: [], bettingTrendsBySeason: [],
+        }
+        let dashboardQueries: (string | null)[]
+
+        beforeEach(() => {
+            sessionStorage.clear()
+            dashboardQueries = []
+            server.use(
+                rest.get(`${BASE}/api/seasons`, (_req, res, ctx) => res(ctx.json(seasonsWithNoPoints))),
+                rest.get(`${BASE}/api/stats/dashboard`, (req, res, ctx) => {
+                    dashboardQueries.push(req.url.searchParams.get('includeNoPointsSeasons'))
+                    return res(ctx.json(emptyDashboard))
+                }),
+            )
+        })
+
+        afterEach(() => {
+            sessionStorage.clear()
+        })
+
+        test('are hidden by default and the latest season with points is selected', async () => {
+            renderDashboard()
+
+            const toggle = await screen.findByRole('switch', { name: /include seasons without/i })
+            expect(toggle).toHaveAttribute('aria-checked', 'false')
+            const select = screen.getByRole('combobox', { name: /select season/i }) as HTMLSelectElement
+            expect(screen.queryByRole('option', { name: 'Goals Only' })).not.toBeInTheDocument()
+            await waitFor(() => expect(select.value).toBe('2'))
+            expect(dashboardQueries).toEqual([null])
+        })
+
+        test('switching on shows them and reloads dashboard data including them', async () => {
+            const user = userEvent.setup()
+            renderDashboard()
+
+            await user.click(await screen.findByRole('switch', { name: /include seasons without/i }))
+
+            expect(await screen.findByRole('option', { name: 'Goals Only' })).toBeInTheDocument()
+            await waitFor(() => expect(dashboardQueries).toContain('true'))
+            expect(localStorage.getItem('dashboardIncludeNoPointsSeasons')).toBe('true')
+        })
+
+        test('switching off while a season without points is selected falls back to the latest season with points', async () => {
+            localStorage.setItem('dashboardIncludeNoPointsSeasons', 'true')
+            const user = userEvent.setup()
+            renderDashboard()
+
+            const select = await screen.findByRole('combobox', { name: /select season/i }) as HTMLSelectElement
+            await waitFor(() => expect(select.value).toBe('3'))
+
+            await user.click(screen.getByRole('switch', { name: /include seasons without/i }))
+
+            await waitFor(() => expect(select.value).toBe('2'))
+            expect(screen.queryByRole('option', { name: 'Goals Only' })).not.toBeInTheDocument()
+        })
     })
 })

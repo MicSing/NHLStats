@@ -28,29 +28,40 @@ public class StatsService : IStatsService
         _matchStats = matchStats;
     }
 
-    public async Task<DashboardDataDto> GetDashboardDataAsync()
+    public async Task<DashboardDataDto> GetDashboardDataAsync(bool includeNoPointsSeasons = false)
     {
-        var seasonStats = await _seasonStats.FetchSeasonPointsStatisticsAsync();
-        var earningsBySeason = await _earnings.GetEarningsBySeasonAsync();
-        var rosterScorers = await _rosterStats.GetAllGoalScorersByUserAsync();
-        var rosterPenalized = await _rosterStats.GetAllPenaltyPlayersByUserAsync();
-        var trendData = await _matchStats.GetWeeklyPlusMinusTrendAsync();
-
-        var allTimeStats = await _seasonStats.GetAllTimeStatsAsync(seasonStats);
-        var allTimeEarnings = await _earnings.GetAllTimeEarningsAsync(earningsBySeason);
-        var allTimePlusMinusTrend = await _matchStats.GetAllTimePlusMinusTrendAsync();
-        var allTimeRosterScorers = await _rosterStats.GetAllTimeRosterScorerAsync(rosterScorers);
-        var allTimeRosterPenalized = await _rosterStats.GetAllTimePenaltyPlayersByUserAsync(rosterPenalized);
-
         var allSeasons = await _db.Seasons.AsNoTracking()
             .OrderByDescending(s => s.StartedOn)
             .ToListAsync();
 
-        var (allTimeBettingBalanceTrend, allTimeBetDeltaTrend) = await GetAllTimeBettingTrendsAsync();
+        // Seasons without plus/minus points only hold goals and penalties, so they are left out
+        // of the dashboard (per-season and all-time figures alike) unless asked for.
+        var excludedSeasonIds = includeNoPointsSeasons
+            ? new HashSet<int>()
+            : allSeasons.Where(s => !s.PointsEnabled).Select(s => s.Id).ToHashSet();
+        bool Included(int seasonId) => !excludedSeasonIds.Contains(seasonId);
+
+        var seasonStats = (await _seasonStats.FetchSeasonPointsStatisticsAsync())
+            .Where(s => Included(s.SeasonId)).ToList();
+        var earningsBySeason = (await _earnings.GetEarningsBySeasonAsync())
+            .Where(s => Included(s.SeasonId)).ToList();
+        var rosterScorers = (await _rosterStats.GetAllGoalScorersByUserAsync())
+            .Where(s => Included(s.SeasonId)).ToList();
+        var rosterPenalized = (await _rosterStats.GetAllPenaltyPlayersByUserAsync())
+            .Where(s => Included(s.SeasonId)).ToList();
+        var trendData = await _matchStats.GetWeeklyPlusMinusTrendAsync();
+
+        var allTimeStats = await _seasonStats.GetAllTimeStatsAsync(seasonStats);
+        var allTimeEarnings = await _earnings.GetAllTimeEarningsAsync(earningsBySeason);
+        var allTimePlusMinusTrend = await _matchStats.GetAllTimePlusMinusTrendAsync(excludedSeasonIds);
+        var allTimeRosterScorers = await _rosterStats.GetAllTimeRosterScorerAsync(rosterScorers);
+        var allTimeRosterPenalized = await _rosterStats.GetAllTimePenaltyPlayersByUserAsync(rosterPenalized);
+
+        var (allTimeBettingBalanceTrend, allTimeBetDeltaTrend) = await GetAllTimeBettingTrendsAsync(excludedSeasonIds);
 
         var plusMinusTrendBySeason = new List<SeasonPlusMinusTrendDto>();
         var bettingTrendsBySeason = new List<SeasonBettingTrendsDto>();
-        foreach (var season in allSeasons)
+        foreach (var season in allSeasons.Where(s => Included(s.Id)))
         {
             var weeklyTrend = await _matchStats.BuildWeeklyPeriodsAsync(season.Id);
             plusMinusTrendBySeason.Add(new SeasonPlusMinusTrendDto(season.Id, weeklyTrend));
@@ -377,7 +388,7 @@ public class StatsService : IStatsService
     }
 
     private async Task<(IEnumerable<WeeklyBettingBalancePeriodDto> Balance, IEnumerable<WeeklyBetDeltaPeriodDto> Delta)>
-        GetAllTimeBettingTrendsAsync()
+        GetAllTimeBettingTrendsAsync(IReadOnlySet<int> excludedSeasonIds)
     {
         var allSeasons = await _db.Seasons
             .AsNoTracking()
@@ -511,6 +522,10 @@ public class StatsService : IStatsService
                 .ToDictionary(
                     g => g.Key,
                     g => (WonProfit: g.Sum(b => b.WonProfit), LostStake: g.Sum(b => b.LostStake)));
+
+            // Excluded seasons still feed the running balance, they just get no period of their own.
+            if (excludedSeasonIds.Contains(season.Id))
+                continue;
 
             var currentUserIds = allUserIds.ToList();
 

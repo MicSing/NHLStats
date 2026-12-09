@@ -442,4 +442,76 @@ public class StatsServiceTests : IDisposable
         season1.Payouts.Should().Be(2.00m);
         season1.Balance.Should().Be(0.00m);
     }
+
+    private async Task SeedPointsAndNoPointsSeasonsAsync()
+    {
+        _db.Seasons.AddRange(
+            new Season { Id = 1, Name = "Points Season", StartedOn = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Season { Id = 2, Name = "Goals Only", StartedOn = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), PointsEnabled = false });
+        await _db.SaveChangesAsync();
+
+        _seasonStatsMock.Setup(x => x.FetchSeasonPointsStatisticsAsync())
+            .ReturnsAsync(new[]
+            {
+                new SeasonPointsStatsSummaryDto(1, new[] { new UserPointsMetricsDto(1, 5, 2) }),
+                new SeasonPointsStatsSummaryDto(2, new[] { new UserPointsMetricsDto(1, 0, 0) }),
+            });
+        _rosterStatsMock.Setup(x => x.GetAllGoalScorersByUserAsync())
+            .ReturnsAsync(new[]
+            {
+                new RosterScorerBySeasonDto(10, 1, "A", "Scorer", 3, Enumerable.Empty<UserGoalCountDto>()),
+                new RosterScorerBySeasonDto(10, 2, "A", "Scorer", 7, Enumerable.Empty<UserGoalCountDto>()),
+            });
+        _rosterStatsMock.Setup(x => x.GetAllPenaltyPlayersByUserAsync())
+            .ReturnsAsync(new[]
+            {
+                new RosterPenalizedBySeasonDto(20, 1, "B", "Penalized", 1, Enumerable.Empty<UserPenaltyCountDto>()),
+                new RosterPenalizedBySeasonDto(20, 2, "B", "Penalized", 4, Enumerable.Empty<UserPenaltyCountDto>()),
+            });
+    }
+
+    [Fact]
+    public async Task GetDashboardDataAsync_ByDefault_LeavesOutSeasonsWithoutPoints()
+    {
+        // Arrange
+        await SeedPointsAndNoPointsSeasonsAsync();
+
+        // Act
+        var result = await _service.GetDashboardDataAsync();
+
+        // Assert
+        result.SeasonStats.Select(s => s.SeasonId).Should().Equal(1);
+        result.RosterScorers.Select(s => s.SeasonId).Should().Equal(1);
+        result.RosterPenalized.Select(s => s.SeasonId).Should().Equal(1);
+        result.PlusMinusTrendBySeason.Select(s => s.SeasonId).Should().Equal(1);
+        result.BettingTrendsBySeason.Select(s => s.SeasonId).Should().Equal(1);
+        result.AllTimePlusMinusTrend.Select(p => p.Label).Should().Equal("Points Season");
+        result.AllTimeBettingBalanceTrend.Select(p => p.Label).Should().Equal("Points Season");
+        result.AllTimeBetDeltaTrend.Select(p => p.Label).Should().Equal("Points Season");
+
+        _seasonStatsMock.Verify(x => x.GetAllTimeStatsAsync(
+            It.Is<IEnumerable<SeasonPointsStatsSummaryDto>>(s => s.All(x => x.SeasonId == 1))));
+        _rosterStatsMock.Verify(x => x.GetAllTimeRosterScorerAsync(
+            It.Is<IEnumerable<RosterScorerBySeasonDto>>(s => s.All(x => x.SeasonId == 1))));
+        _rosterStatsMock.Verify(x => x.GetAllTimePenaltyPlayersByUserAsync(
+            It.Is<IEnumerable<RosterPenalizedBySeasonDto>>(s => s.All(x => x.SeasonId == 1))));
+    }
+
+    [Fact]
+    public async Task GetDashboardDataAsync_WhenIncludingNoPointsSeasons_KeepsAllSeasons()
+    {
+        // Arrange
+        await SeedPointsAndNoPointsSeasonsAsync();
+
+        // Act
+        var result = await _service.GetDashboardDataAsync(includeNoPointsSeasons: true);
+
+        // Assert
+        result.SeasonStats.Select(s => s.SeasonId).Should().BeEquivalentTo(new[] { 1, 2 });
+        result.RosterScorers.Select(s => s.SeasonId).Should().BeEquivalentTo(new[] { 1, 2 });
+        result.RosterPenalized.Select(s => s.SeasonId).Should().BeEquivalentTo(new[] { 1, 2 });
+        result.PlusMinusTrendBySeason.Select(s => s.SeasonId).Should().BeEquivalentTo(new[] { 1, 2 });
+        result.AllTimePlusMinusTrend.Select(p => p.Label).Should().Equal("Points Season", "Goals Only");
+        result.AllTimeBettingBalanceTrend.Select(p => p.Label).Should().Equal("Points Season", "Goals Only");
+    }
 }

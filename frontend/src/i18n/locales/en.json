@@ -156,7 +156,8 @@
         "byWeek": "(by Week)",
         "bySeason": "(by Season)",
         "bettingBalanceTrend": "Positive Balance",
-        "betDeltaTrend": "Bet Delta"
+        "betDeltaTrend": "Bet Delta",
+        "includeNoPointsSeasons": "Include seasons without +/− points"
     },
     "notifications": {
         "banner": "Get a desktop alert when goals, penalties, or points are recorded.",

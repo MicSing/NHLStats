@@ -197,11 +197,14 @@ public class StatsController : ControllerBase
     /// <summary>GET /api/stats/dashboard</summary>
     /// <remarks>
     /// Returns consolidated dashboard data including season stats, earnings, trends, and roster statistics.
+    /// Seasons without plus/minus points are left out unless <paramref name="includeNoPointsSeasons"/> is true.
     /// </remarks>
     [HttpGet("dashboard")]
-    public async Task<IActionResult> GetDashboardData()
+    public async Task<IActionResult> GetDashboardData([FromQuery] bool includeNoPointsSeasons = false)
     {
-        var result = await _cache.GetOrCreateAsync("dashboard", () => _stats.GetDashboardDataAsync());
+        var result = await _cache.GetOrCreateAsync(
+            $"dashboard:{includeNoPointsSeasons}",
+            () => _stats.GetDashboardDataAsync(includeNoPointsSeasons));
         return Ok(result);
     }
 

@@ -156,7 +156,8 @@
         "byWeek": "(podľa týždňa)",
         "bySeason": "(podľa sezóny)",
         "bettingBalanceTrend": "Pozitívny zostatok",
-        "betDeltaTrend": "Delta stávok"
+        "betDeltaTrend": "Delta stávok",
+        "includeNoPointsSeasons": "Zahrnúť sezóny bez +/− bodov"
     },
     "notifications": {
         "banner": "Dostávajte upozornenie na ploche pri zapísaní gólu, trestu alebo bodu.",

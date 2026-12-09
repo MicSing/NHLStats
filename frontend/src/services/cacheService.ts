@@ -18,6 +18,10 @@ const CACHE_KEYS = {
     DASHBOARD: 'nhl-stats-dashboard-cache',
 } as const
 
+function dashboardKey(includeNoPointsSeasons: boolean): string {
+    return includeNoPointsSeasons ? `${CACHE_KEYS.DASHBOARD}-with-no-points-seasons` : CACHE_KEYS.DASHBOARD
+}
+
 function userMatchHistoryKey(userId: number): string {
     return `nhl-stats-user-match-history-${userId}`
 }
@@ -167,15 +171,17 @@ export const cacheService = {
 
     /**
      * Get dashboard data from cache or fetch from API if cache is invalid/empty.
+     * Seasons without plus/minus points are left out unless `includeNoPointsSeasons` is set.
      * Cache is valid for 5 minutes.
      */
-    async getDashboardData(force = false): Promise<DashboardData> {
-        const key = CACHE_KEYS.DASHBOARD
+    async getDashboardData(includeNoPointsSeasons = false, force = false): Promise<DashboardData> {
+        const key = dashboardKey(includeNoPointsSeasons)
         if (!force) {
             const cached = getFromCache<DashboardData>(key, USER_STATS_CACHE_DURATION_MS)
             if (cached) return cached
         }
-        const data = await apiClient.get<DashboardData>('/api/stats/dashboard')
+        const query = includeNoPointsSeasons ? '?includeNoPointsSeasons=true' : ''
+        const data = await apiClient.get<DashboardData>(`/api/stats/dashboard${query}`)
         setInCache(key, data)
         return data
     },
@@ -184,7 +190,8 @@ export const cacheService = {
      * Invalidate (clear) the dashboard cache.
      */
     invalidateDashboard(): void {
-        sessionStorage.removeItem(CACHE_KEYS.DASHBOARD)
+        sessionStorage.removeItem(dashboardKey(false))
+        sessionStorage.removeItem(dashboardKey(true))
     },
 
     /**

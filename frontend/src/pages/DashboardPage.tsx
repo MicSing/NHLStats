@@ -15,6 +15,13 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import PageLayout from '../components/PageLayout'
 import { useTranslation } from 'react-i18next'
 
+const INCLUDE_NO_POINTS_SEASONS_KEY = 'dashboardIncludeNoPointsSeasons'
+
+/** Seasons without plus/minus points only track goals and penalties, so they are hidden by default. */
+function visibleSeasonsFor(seasons: Season[], includeNoPointsSeasons: boolean): Season[] {
+    return includeNoPointsSeasons ? seasons : seasons.filter((s) => s.pointsEnabled !== false)
+}
+
 export default function DashboardPage() {
     const { t } = useTranslation()
     const [seasons, setSeasons] = useState<Season[]>([])
@@ -22,20 +29,36 @@ export default function DashboardPage() {
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | null>(null)
     const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
     const [loadingDashboard, setLoadingDashboard] = useState(true)
+    const [includeNoPointsSeasons, setIncludeNoPointsSeasons] = useState(
+        () => localStorage.getItem(INCLUDE_NO_POINTS_SEASONS_KEY) === 'true',
+    )
+
+    const visibleSeasons = visibleSeasonsFor(seasons, includeNoPointsSeasons)
+    const hasNoPointsSeasons = seasons.some((s) => s.pointsEnabled === false)
 
     const handleSeasonChange = (seasonId: number | null) => {
         setSelectedSeasonId(seasonId)
     }
 
-    // Load dashboard and supporting lookup data once.
+    const handleIncludeNoPointsSeasonsToggle = () => {
+        const next = !includeNoPointsSeasons
+        setIncludeNoPointsSeasons(next)
+        setLoadingDashboard(true)
+        localStorage.setItem(INCLUDE_NO_POINTS_SEASONS_KEY, String(next))
+        // A hidden season can't stay selected: fall back to the latest visible one.
+        const nextVisible = visibleSeasonsFor(seasons, next)
+        if (selectedSeasonId != null && !nextVisible.some((s) => s.id === selectedSeasonId)) {
+            setSelectedSeasonId(nextVisible[0]?.id ?? null)
+        }
+    }
+
+    // Load supporting lookup data once.
     useEffect(() => {
         Promise.all([
-            cacheService.getDashboardData(),
             cacheService.getSeasons(),
             cacheService.getUsers(),
         ])
-            .then(([dashboard, fetchedSeasons, fetchedUsers]) => {
-                setDashboardData(dashboard)
+            .then(([fetchedSeasons, fetchedUsers]) => {
                 setUsers(fetchedUsers)
 
                 const sortedSeasons = [...fetchedSeasons].sort(
@@ -43,17 +66,37 @@ export default function DashboardPage() {
                 )
                 setSeasons(sortedSeasons)
 
-                if (sortedSeasons.length > 0) {
-                    setSelectedSeasonId(sortedSeasons[0].id)
+                const initialVisible = visibleSeasonsFor(
+                    sortedSeasons,
+                    localStorage.getItem(INCLUDE_NO_POINTS_SEASONS_KEY) === 'true',
+                )
+                if (initialVisible.length > 0) {
+                    setSelectedSeasonId(initialVisible[0].id)
                 }
             })
             .catch(() => {
-                setDashboardData(null)
                 setUsers([])
                 setSeasons([])
             })
-            .finally(() => setLoadingDashboard(false))
     }, [])
+
+    // (Re)load dashboard data whenever the no-points-seasons switch changes.
+    useEffect(() => {
+        let cancelled = false
+        cacheService.getDashboardData(includeNoPointsSeasons)
+            .then((dashboard) => {
+                if (!cancelled) setDashboardData(dashboard)
+            })
+            .catch(() => {
+                if (!cancelled) setDashboardData(null)
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingDashboard(false)
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [includeNoPointsSeasons])
 
     const safeDashboardData: DashboardData = dashboardData ?? {
         seasonStats: [],
@@ -155,12 +198,35 @@ export default function DashboardPage() {
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 mb-6">
                     <h1 className="text-xl sm:text-2xl font-bold text-primary">{t('dashboard.title')}</h1>
-                    {seasons.length > 0 && (
+                    {visibleSeasons.length > 0 && (
                         <SeasonSelector
-                            seasons={seasons}
+                            seasons={visibleSeasons}
                             selectedId={selectedSeasonId}
                             onChange={handleSeasonChange}
                         />
+                    )}
+                    {hasNoPointsSeasons && (
+                        <div className="flex items-center gap-2 sm:ml-auto">
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={includeNoPointsSeasons}
+                                aria-labelledby="dashboard-no-points-seasons-label"
+                                onClick={handleIncludeNoPointsSeasonsToggle}
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                                    includeNoPointsSeasons ? 'bg-primary' : 'bg-border'
+                                }`}
+                            >
+                                <span
+                                    className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                                        includeNoPointsSeasons ? 'translate-x-6' : 'translate-x-1'
+                                    }`}
+                                />
+                            </button>
+                            <span id="dashboard-no-points-seasons-label" className="text-sm text-text-muted">
+                                {t('dashboard.includeNoPointsSeasons')}
+                            </span>
+                        </div>
                     )}
                 </div>
 
