@@ -123,7 +123,7 @@ export default function BettingPage() {
                 </div>
 
                 {tab === 'betting' && userId ? (
-                    <BettingTab userId={userId} onBalanceChanged={setBalance} refreshKey={refreshKey} oddsUpdate={oddsUpdate} />
+                    <BettingTab key={userId} userId={userId} onBalanceChanged={setBalance} refreshKey={refreshKey} oddsUpdate={oddsUpdate} />
                 ) : tab === 'archive' && userId ? (
                     <ArchiveTab refreshKey={refreshKey} />
                 ) : tab === 'summary' ? (
