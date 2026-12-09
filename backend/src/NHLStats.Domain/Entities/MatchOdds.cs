@@ -11,7 +11,11 @@ public enum OddsBetType
     UserMinusPoint = 6,
     MatchTotalGoals = 7,
     HostedShutoutWin = 8,
-    OpponentShutoutWin = 9
+    OpponentShutoutWin = 9,
+    UserPeriodGoal = 10,
+    UserPeriodPenalty = 11,
+    TeamPeriodGoal = 12,
+    TeamPeriodPenalty = 13
 }
 
 public class MatchOdds
@@ -20,6 +24,9 @@ public class MatchOdds
     public int MatchId { get; set; }
     public OddsBetType BetType { get; set; }
     public int? TargetId { get; set; }
+
+    // Period markets only (see MatchPeriod): which period the row prices. Null for every other market.
+    public int? Period { get; set; }
     public decimal Probability { get; set; }
     public decimal Odds { get; set; }
     public DateTime ComputedOn { get; set; }

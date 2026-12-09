@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MatchOddsDto } from '../../types/bet'
 import type { FutureMatch } from '../../types/match'
-import { type DraftLeg } from './bettingTypes'
+import { type DraftLeg, MARKET_TABS, type MarketTab, marketTabOf } from './bettingTypes'
 import OddsButton from './OddsButton'
+import PeriodMarketsPanel from './PeriodMarketsPanel'
 import PlayerMarketRow from './PlayerMarketRow'
 
 
@@ -16,14 +17,17 @@ interface MarketsSectionProps {
     matchHasPlusPointLeg: boolean
     matchHasMinusPointLeg: boolean
     matchHasShutoutLeg: boolean
+    /** This match's legs already on the ticket draft. */
+    matchLegs?: DraftLeg[]
     onAddLeg: (leg: Omit<DraftLeg, 'key' | 'maxOccasions'> & { maxOccasions?: number }) => void
 }
 
 export default function MarketsSection({
-    match, odds, currentUserId, matchHasTeamOutcome, matchHasGoalTotalLeg, matchHasPlusPointLeg, matchHasMinusPointLeg, matchHasShutoutLeg, onAddLeg,
+    match, odds, currentUserId, matchHasTeamOutcome, matchHasGoalTotalLeg, matchHasPlusPointLeg, matchHasMinusPointLeg, matchHasShutoutLeg, matchLegs = [], onAddLeg,
 }: MarketsSectionProps) {
     const { t } = useTranslation()
     const [showUnavailable, setShowUnavailable] = useState(false)
+    const [tab, setTab] = useState<MarketTab>('match')
 
     if (!match) {
         return (
@@ -101,6 +105,47 @@ export default function MarketsSection({
                 </div>
             </div>
 
+            <div role="tablist" aria-label={t('betting.marketTabs.label')} className="flex gap-1 border-b border-border">
+                {MARKET_TABS.map((key) => {
+                    const picked = matchLegs.filter((l) => marketTabOf(l.betType) === key).length
+                    const active = tab === key
+                    return (
+                        <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            id={`market-tab-${key}`}
+                            aria-selected={active}
+                            aria-controls={`market-panel-${key}`}
+                            onClick={() => setTab(key)}
+                            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                                active ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text'
+                            }`}
+                        >
+                            {t(`betting.marketTabs.${key}`)}
+                            {picked > 0 && (
+                                <span className="rounded-full bg-primary/15 px-1.5 text-[10px] leading-4 text-primary" aria-label={t('betting.marketTabs.picked', { count: picked })}>
+                                    {picked}
+                                </span>
+                            )}
+                        </button>
+                    )
+                })}
+            </div>
+
+            <div role="tabpanel" id={`market-panel-${tab}`} aria-labelledby={`market-tab-${tab}`} className="space-y-4">
+            {tab === 'periods' && (
+                <PeriodMarketsPanel
+                    match={match}
+                    odds={odds}
+                    currentUserId={currentUserId}
+                    matchLegs={matchLegs}
+                    showUnavailable={showUnavailable}
+                    onAddLeg={onAddLeg}
+                />
+            )}
+
+            {tab === 'match' && (<>
             {/* 1 X 2 */}
             {show1X2Section && (
             <div>
@@ -340,8 +385,10 @@ export default function MarketsSection({
                     </div>
                 )
             })()}
+            </>)}
 
             {/* User markets */}
+            {tab === 'players' && (
             <div className={`grid grid-cols-1 gap-4 ${isUserInMatch && !showUnavailable ? 'md:grid-cols-2' : 'md:grid-cols-2 xl:grid-cols-4'}`}>
                 <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">
@@ -517,6 +564,8 @@ export default function MarketsSection({
                     )}
                 </div>
                 )}
+            </div>
+            )}
             </div>
         </section>
     )

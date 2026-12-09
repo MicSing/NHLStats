@@ -179,6 +179,9 @@ namespace NHLStats.Domain.Migrations
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(1.0m);
 
+                    b.Property<int?>("Period")
+                        .HasColumnType("int");
+
                     b.Property<decimal?>("Probability")
                         .HasColumnType("decimal(18,2)");
 
@@ -357,6 +360,9 @@ namespace NHLStats.Domain.Migrations
                     b.Property<decimal>("Odds")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("Period")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("Probability")
                         .HasColumnType("decimal(18,2)");
 
@@ -365,7 +371,7 @@ namespace NHLStats.Domain.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MatchId", "BetType", "TargetId")
+                    b.HasIndex("MatchId", "BetType", "TargetId", "Period")
                         .IsUnique()
                         .HasFilter("[TargetId] IS NOT NULL");
 

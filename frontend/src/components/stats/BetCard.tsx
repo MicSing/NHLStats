@@ -13,6 +13,10 @@ const LEG_TYPE_LABEL: Record<BetLegDto['betType'], string> = {
     MatchTotalGoals: 'Goals',
     HostedShutoutWin: 'Shutout (Hosted)',
     OpponentShutoutWin: 'Shutout (Opp)',
+    UserPeriodGoal: 'Period Goal',
+    UserPeriodPenalty: 'Period Penalty',
+    TeamPeriodGoal: 'Team Period Goal',
+    TeamPeriodPenalty: 'Team Period Penalty',
 }
 
 const LEG_STATUS_DOT: Record<BetLegDto['status'], string> = {

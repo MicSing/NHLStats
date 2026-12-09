@@ -79,11 +79,12 @@ public class BetService : IBetService
                     : l.BetType == BetType.MatchTotalGoals ? $"{l.Occasions}+ Goals"
                     : l.BetType == BetType.HostedShutoutWin ? DescribeShutoutLeg(l, hostedSideWins: true)
                     : l.BetType == BetType.OpponentShutoutWin ? DescribeShutoutLeg(l, hostedSideWins: false)
-                    : (l.BetType == BetType.TeamWin || l.BetType == BetType.TeamWinOrDraw) ? l.Team?.Name : l.User?.Name,
+                    : (l.BetType == BetType.TeamWin || l.BetType == BetType.TeamWinOrDraw || IsTeamPeriodBetType(l.BetType)) ? l.Team?.Name : l.User?.Name,
                 l.Odds,
                 l.Occasions,
                 l.Status,
-                l.EvaluatedOn))
+                l.EvaluatedOn,
+                Period: l.Period))
             .ToList();
 
         return new BetDto(
@@ -229,6 +230,11 @@ public class BetService : IBetService
                 .ToListAsync()).ToHashSet()
             : new HashSet<int>();
 
+        var hostedTeamByMatch = await _db.Matches.AsNoTracking()
+            .Where(m => matchIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.Season!.HostedTeamId })
+            .ToDictionaryAsync(m => m.Id, m => m.HostedTeamId);
+
         var legsToInsert = new List<BetLeg>();
         decimal totalOdds = 1m;
         var matchesWithTeamOutcomeLeg = new HashSet<int>();
@@ -254,7 +260,7 @@ public class BetService : IBetService
             if (pointlessMatchIds.Contains(legDto.MatchId))
                 return new PlaceBetResult(null, $"Match {legDto.MatchId} belongs to a season without plus/minus points. Betting is closed.");
 
-            var validationError = await ValidateLegPayloadAsync(match, legDto.BetType, legDto.UserId, legDto.TeamId, userMatchIds.Contains(legDto.MatchId));
+            var validationError = await ValidateLegPayloadAsync(match, legDto.BetType, legDto.UserId, legDto.TeamId, userMatchIds.Contains(legDto.MatchId), legDto.Period);
             if (validationError != null) return new PlaceBetResult(null, validationError);
 
             if (userMatchIds.Contains(legDto.MatchId))
@@ -263,9 +269,9 @@ public class BetService : IBetService
                     legDto.BetType == BetType.UserPlusPoint ||
                     legDto.BetType == BetType.UserMinusPoint ||
                     legDto.BetType == BetType.OpponentShutoutWin)
-                    return new PlaceBetResult(null, "Match participants can only bet on team win, player goals, penalties, and hosted-team shutout.");
+                    return new PlaceBetResult(null, "Match participants can only bet on team win, player goals, penalties, hosted-team period markets and hosted-team shutout.");
 
-                if ((legDto.BetType == BetType.UserGoal || legDto.BetType == BetType.UserPenalty)
+                if ((legDto.BetType == BetType.UserGoal || legDto.BetType == BetType.UserPenalty || IsUserPeriodBetType(legDto.BetType))
                     && currentUserId.HasValue && legDto.UserId == currentUserId.Value)
                     return new PlaceBetResult(null, "You cannot bet on yourself.");
             }
@@ -317,6 +323,9 @@ public class BetService : IBetService
                     return new PlaceBetResult(null, "Only one minus-point bet is allowed per match in a single ticket.");
             }
 
+            var periodConflict = FindPeriodConflict(legsToInsert, legDto, hostedTeamByMatch.GetValueOrDefault(legDto.MatchId));
+            if (periodConflict != null) return new PlaceBetResult(null, periodConflict);
+
             var occasions = legDto.BetType == BetType.MatchTotalGoals ? Math.Max(BettingConstants.MinGoalThreshold, legDto.Occasions)
                 : IsUserEventBetType(legDto.BetType) ? Math.Max(1, legDto.Occasions)
                 : 1;
@@ -339,7 +348,18 @@ public class BetService : IBetService
             // for this leg, it's simply not available for betting.
             decimal lockedOdds;
             decimal? lockedProbability;
-            if (legDto.BetType == BetType.MatchTotalGoals)
+            if (IsPeriodBetType(legDto.BetType))
+            {
+                var oddsBetType = BetTypeToOddsBetType(legDto.BetType);
+                var targetId = IsTeamPeriodBetType(legDto.BetType) ? legDto.TeamId : legDto.UserId;
+                var oddsRow = await _db.MatchOdds.FirstOrDefaultAsync(o =>
+                    o.MatchId == legDto.MatchId && o.BetType == oddsBetType && o.TargetId == targetId && o.Period == legDto.Period);
+                if (oddsRow == null || oddsRow.Probability < BettingConstants.MinBettableProbability)
+                    return new PlaceBetResult(null, "This period selection is not available for betting.");
+                lockedOdds = oddsRow.Odds;
+                lockedProbability = oddsRow.Probability;
+            }
+            else if (legDto.BetType == BetType.MatchTotalGoals)
             {
                 var oddsRow = await _db.MatchOdds.FirstOrDefaultAsync(o =>
                     o.MatchId == legDto.MatchId && o.BetType == OddsBetType.MatchTotalGoals && o.TargetId == occasions);
@@ -370,7 +390,7 @@ public class BetService : IBetService
                 return new PlaceBetResult(null, "Odds for this bet are too low and cannot be placed.");
 
             if (legDto.ExpectedOdds is decimal expected && Math.Round(expected, 2) != Math.Round(lockedOdds, 2))
-                oddsChanged.Add(new OddsChangedLegDto(legIndex, legDto.MatchId, legDto.BetType, legDto.UserId, legDto.TeamId, occasions, expected, lockedOdds));
+                oddsChanged.Add(new OddsChangedLegDto(legIndex, legDto.MatchId, legDto.BetType, legDto.UserId, legDto.TeamId, occasions, expected, lockedOdds, legDto.Period));
             totalOdds = Math.Floor(totalOdds * lockedOdds * 100m) / 100m;
 
             legsToInsert.Add(new BetLeg
@@ -378,11 +398,14 @@ public class BetService : IBetService
                 MatchId = legDto.MatchId,
                 BetType = legDto.BetType,
                 UserId = (legDto.BetType == BetType.TeamWin || legDto.BetType == BetType.TeamWinOrDraw || legDto.BetType == BetType.TeamDraw
-                          || legDto.BetType == BetType.HostedShutoutWin || legDto.BetType == BetType.OpponentShutoutWin || legDto.BetType == BetType.MatchTotalGoals)
+                          || legDto.BetType == BetType.HostedShutoutWin || legDto.BetType == BetType.OpponentShutoutWin || legDto.BetType == BetType.MatchTotalGoals
+                          || IsTeamPeriodBetType(legDto.BetType))
                     ? null : legDto.UserId,
                 TeamId = (legDto.BetType == BetType.TeamDraw || legDto.BetType == BetType.HostedShutoutWin
-                          || legDto.BetType == BetType.OpponentShutoutWin || legDto.BetType == BetType.MatchTotalGoals)
+                          || legDto.BetType == BetType.OpponentShutoutWin || legDto.BetType == BetType.MatchTotalGoals
+                          || IsUserPeriodBetType(legDto.BetType))
                     ? null : legDto.TeamId,
+                Period = IsPeriodBetType(legDto.BetType) ? legDto.Period : null,
                 Odds = lockedOdds,
                 Probability = lockedProbability,
                 Occasions = occasions,
@@ -619,16 +642,30 @@ public class BetService : IBetService
             .Select(g => new { UserId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.UserId, x => x.Count);
 
+        // Period legs are judged from the match timeline; a match that wasn't recorded period by
+        // period can't settle them, so they are cancelled instead.
+        var periodSummary = matchCompleted && legs.Any(l => IsPeriodBetType(l.BetType))
+            ? (await MatchPeriodTimeline.LoadAsync(_db, [matchId])).GetValueOrDefault(matchId)
+            : null;
+
         var now = DateTime.UtcNow;
         var affectedBets = new HashSet<Bet>();
 
         foreach (var leg in legs)
         {
+            if (matchCompleted && IsPeriodBetType(leg.BetType) && periodSummary == null)
+            {
+                leg.Status = BetLegStatus.Cancelled;
+                leg.EvaluatedOn = now;
+                if (leg.Bet != null) affectedBets.Add(leg.Bet);
+                continue;
+            }
+
             // If this leg targets a specific player and that player is no longer
             // registered for this match, the leg must be cancelled regardless of
             // the match result. This makes re-evaluation a full truth-check that
             // self-heals without needing a separate manual storno step.
-            if (IsUserEventBetType(leg.BetType)
+            if ((IsUserEventBetType(leg.BetType) || IsUserPeriodBetType(leg.BetType))
                 && leg.UserId.HasValue
                 && !participantUserIds.Contains(leg.UserId.Value))
             {
@@ -662,6 +699,18 @@ public class BetService : IBetService
                 BetType.MatchTotalGoals => !matchCompleted ? (bool?)null : totalGoals >= leg.Occasions,
                 BetType.HostedShutoutWin => hostedShutoutWon,
                 BetType.OpponentShutoutWin => opponentShutoutWon,
+                BetType.UserPeriodGoal => periodSummary == null || !leg.UserId.HasValue || !leg.Period.HasValue
+                    ? (bool?)null
+                    : periodSummary.UserScored(leg.UserId.Value, leg.Period.Value),
+                BetType.UserPeriodPenalty => periodSummary == null || !leg.UserId.HasValue || !leg.Period.HasValue
+                    ? (bool?)null
+                    : periodSummary.UserPenalized(leg.UserId.Value, leg.Period.Value),
+                BetType.TeamPeriodGoal => periodSummary == null || !leg.TeamId.HasValue || !leg.Period.HasValue
+                    ? (bool?)null
+                    : periodSummary.TeamScored(isOpponent: leg.TeamId != hostedTeamId, leg.Period.Value),
+                BetType.TeamPeriodPenalty => periodSummary == null || !leg.TeamId.HasValue || !leg.Period.HasValue
+                    ? (bool?)null
+                    : periodSummary.TeamPenalized(isOpponent: leg.TeamId != hostedTeamId, leg.Period.Value),
                 _ => null
             };
 
@@ -943,8 +992,11 @@ public class BetService : IBetService
         return BetStatus.Pending;
     }
 
-    private async Task<string?> ValidateLegPayloadAsync(Match match, BetType betType, int? userId, int? teamId, bool isUserInMatch)
+    private async Task<string?> ValidateLegPayloadAsync(Match match, BetType betType, int? userId, int? teamId, bool isUserInMatch, int? period)
     {
+        if (IsPeriodBetType(betType) && !MatchPeriod.IsValid(period))
+            return "A valid period (1-3, 4 = overtime) is required for period bet types.";
+
         if (betType == BetType.TeamDraw || betType == BetType.HostedShutoutWin || betType == BetType.OpponentShutoutWin)
             return null;
 
@@ -960,7 +1012,7 @@ public class BetService : IBetService
             return null;
         }
 
-        if (betType == BetType.TeamWin || betType == BetType.TeamWinOrDraw)
+        if (betType == BetType.TeamWin || betType == BetType.TeamWinOrDraw || IsTeamPeriodBetType(betType))
         {
             if (!teamId.HasValue) return "TeamId is required for team-based bet type.";
             if (teamId.Value != match.HomeTeamId && teamId.Value != match.AwayTeamId)
@@ -1003,6 +1055,62 @@ public class BetService : IBetService
             .FirstOrDefaultAsync(o => o.MatchId == matchId && o.BetType == oddsBetType && (targetId == null ? o.TargetId == null : o.TargetId == targetId));
     }
 
+    private static bool IsUserPeriodBetType(BetType betType) =>
+        betType is BetType.UserPeriodGoal or BetType.UserPeriodPenalty;
+
+    private static bool IsTeamPeriodBetType(BetType betType) =>
+        betType is BetType.TeamPeriodGoal or BetType.TeamPeriodPenalty;
+
+    private static bool IsPeriodBetType(BetType betType) => IsUserPeriodBetType(betType) || IsTeamPeriodBetType(betType);
+
+    /// <summary>
+    /// Period legs that would be (near) implied by another leg of the same match on the ticket are
+    /// refused, so a ticket can't stack the same outcome twice:
+    ///  - the same period selection twice,
+    ///  - a player's period goal/penalty with that player's whole-match goal/penalty,
+    ///  - a player's period goal/penalty with the hosted team's goal/penalty in that same period.
+    /// Different periods and different players combine freely.
+    /// </summary>
+    private static string? FindPeriodConflict(IEnumerable<BetLeg> placed, CreateBetLegDto leg, int? hostedTeamId)
+    {
+        static (BetType Whole, BetType UserPeriod, BetType TeamPeriod)? Family(BetType t) => t switch
+        {
+            BetType.UserGoal or BetType.UserPeriodGoal or BetType.TeamPeriodGoal =>
+                (BetType.UserGoal, BetType.UserPeriodGoal, BetType.TeamPeriodGoal),
+            BetType.UserPenalty or BetType.UserPeriodPenalty or BetType.TeamPeriodPenalty =>
+                (BetType.UserPenalty, BetType.UserPeriodPenalty, BetType.TeamPeriodPenalty),
+            _ => null,
+        };
+
+        if (Family(leg.BetType) is not { } family) return null;
+
+        foreach (var other in placed.Where(l => l.MatchId == leg.MatchId))
+        {
+            if (Family(other.BetType) != family) continue;
+
+            bool sameSelection = IsPeriodBetType(leg.BetType) && other.BetType == leg.BetType && other.Period == leg.Period
+                                 && (IsTeamPeriodBetType(leg.BetType) ? other.TeamId == leg.TeamId : other.UserId == leg.UserId);
+            if (sameSelection)
+                return "The same period selection can only be on a ticket once.";
+
+            bool userPeriodVsWhole =
+                (leg.BetType == family.UserPeriod && other.BetType == family.Whole && other.UserId == leg.UserId)
+                || (leg.BetType == family.Whole && other.BetType == family.UserPeriod && other.UserId == leg.UserId);
+            if (userPeriodVsWhole)
+                return "Cannot combine a player's period bet with the same player's whole-match bet in a single ticket.";
+
+            bool userPeriodVsHostedPeriod =
+                (leg.BetType == family.UserPeriod && other.BetType == family.TeamPeriod
+                    && other.TeamId == hostedTeamId && other.Period == leg.Period)
+                || (leg.BetType == family.TeamPeriod && other.BetType == family.UserPeriod
+                    && leg.TeamId == hostedTeamId && other.Period == leg.Period);
+            if (userPeriodVsHostedPeriod)
+                return "Cannot combine a player's period bet with the hosted team's bet on the same period in a single ticket.";
+        }
+
+        return null;
+    }
+
     private static bool IsUserEventBetType(BetType betType) =>
         betType is BetType.UserGoal or BetType.UserPenalty or BetType.UserPlusPoint or BetType.UserMinusPoint;
 
@@ -1014,6 +1122,10 @@ public class BetService : IBetService
         BetType.UserMinusPoint => OddsBetType.UserMinusPoint,
         BetType.TeamWin        => OddsBetType.TeamWin,
         BetType.TeamWinOrDraw  => OddsBetType.TeamWinOrDraw,
+        BetType.UserPeriodGoal    => OddsBetType.UserPeriodGoal,
+        BetType.UserPeriodPenalty => OddsBetType.UserPeriodPenalty,
+        BetType.TeamPeriodGoal    => OddsBetType.TeamPeriodGoal,
+        BetType.TeamPeriodPenalty => OddsBetType.TeamPeriodPenalty,
         _                      => OddsBetType.Draw
     };
 }

@@ -17,7 +17,8 @@ public record BetLegDto(
     int Occasions,
     BetLegStatus Status,
     DateTime? EvaluatedOn,
-    bool IsAnonymized = false);
+    bool IsAnonymized = false,
+    int? Period = null);
 
 public record BetDto(
     Guid Id,
@@ -42,7 +43,9 @@ public record CreateBetLegDto(
     // Odds the client showed when building the ticket. When set and the server's current odds
     // differ, the ticket is rejected with the new odds instead of being placed at a price the
     // user never saw.
-    decimal? ExpectedOdds = null);
+    decimal? ExpectedOdds = null,
+    // Period markets only: 1–3, 4 = overtime (see MatchPeriod).
+    int? Period = null);
 
 public record CreateBetDto(
     decimal Stake,
@@ -56,7 +59,8 @@ public record OddsChangedLegDto(
     int? TeamId,
     int Occasions,
     decimal ExpectedOdds,
-    decimal CurrentOdds);
+    decimal CurrentOdds,
+    int? Period = null);
 
 public record PlaceBetResult(
     BetDto? Bet,

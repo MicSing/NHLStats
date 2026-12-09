@@ -40,5 +40,9 @@ public static class BettingConstants
     public const int MinGoalThreshold = 3;
     public const int GoalWindowSize = 4;
 
+    // Period markets (goal / penalty in a given period) open once the season has this many
+    // completed matches recorded period by period (with a match timeline).
+    public const int MinPeriodTimelineMatches = 10;
+
     public static decimal GrossPayout(decimal amount, decimal odds) => amount * odds;
 }

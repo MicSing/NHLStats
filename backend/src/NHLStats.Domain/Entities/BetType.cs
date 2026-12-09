@@ -11,5 +11,9 @@ public enum BetType
     TeamDraw = 7,
     MatchTotalGoals = 8,
     HostedShutoutWin = 9,
-    OpponentShutoutWin = 10
+    OpponentShutoutWin = 10,
+    UserPeriodGoal = 11,
+    UserPeriodPenalty = 12,
+    TeamPeriodGoal = 13,
+    TeamPeriodPenalty = 14
 }

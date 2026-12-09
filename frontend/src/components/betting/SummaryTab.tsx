@@ -21,6 +21,7 @@ const ALL_BET_TYPES: ApiBetType[] = [
     'TeamWin', 'TeamWinOrDraw', 'TeamDraw',
     'UserGoal', 'UserPenalty', 'UserPlusPoint', 'UserMinusPoint',
     'MatchTotalGoals', 'HostedShutoutWin', 'OpponentShutoutWin',
+    'UserPeriodGoal', 'UserPeriodPenalty', 'TeamPeriodGoal', 'TeamPeriodPenalty',
 ]
 
 function potentialWin(bet: BetDto): number {

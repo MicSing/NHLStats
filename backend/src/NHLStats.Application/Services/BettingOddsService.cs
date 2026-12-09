@@ -130,7 +130,18 @@ public class BettingOddsService : IBettingOddsService
             oddsToUpsert.Add(await BuildUserOddsRowAsync(match, userId, OddsBetType.UserMinusPoint, UserEventKind.MinusPoint, now, history));
         }
 
+        // ── Period Goal/Penalty Odds ────────────────────────────────────────────
+        var periodData = await history.GetSeasonPeriodDataAsync(match.SeasonId);
+        if (periodData.Matches.Count >= BettingConstants.MinPeriodTimelineMatches)
+        {
+            if (teamWinProbs is { } periodTeams)
+                oddsToUpsert.AddRange(BuildTeamPeriodOdds(match, periodTeams, periodData, now));
+            foreach (var userId in activeUserIds)
+                oddsToUpsert.AddRange(BuildUserPeriodOdds(match, userId, periodData, now));
+        }
+
         await UpsertMatchOddsAsync(matchId, oddsToUpsert);
+        await RemoveStalePeriodOddsAsync(matchId, oddsToUpsert);
 
         if (!goalBettingEnabled)
         {
@@ -201,6 +212,88 @@ public class BettingOddsService : IBettingOddsService
             Probability = probability, Odds = odds, ComputedOn = now,
             MinOccasions = minN, EffectiveOdds = effectiveOdds, MaxOccasions = maxN,
         };
+    }
+
+    private static bool IsPeriodBetType(OddsBetType betType) =>
+        betType is OddsBetType.UserPeriodGoal or OddsBetType.UserPeriodPenalty
+                or OddsBetType.TeamPeriodGoal or OddsBetType.TeamPeriodPenalty;
+
+    // Period model, current season only, over completed matches recorded period by period:
+    //   P = 0.75 * Pseason + 0.25 * Plast10   (players — over the matches they played)
+    //   P = 0.65 * Pseason + 0.20 * Plast10 + 0.15 * PsameSide   (teams — hosted team's matches,
+    //       opponent side measured from what the hosted team's opponents did, like shutouts)
+    // where each rate is "share of matches with at least one such event in that period". Overtime
+    // is measured over all matches (0 when there was none), so it already carries the chance of
+    // overtime being played at all.
+    private static decimal PeriodRate(IReadOnlyList<SeasonPeriodMatch> matches, Func<MatchPeriodSummary, bool> happened) =>
+        matches.Count == 0 ? 0m : (decimal)matches.Count(m => happened(m.Summary)) / matches.Count;
+
+    private IEnumerable<MatchOdds> BuildUserPeriodOdds(Match match, int userId, SeasonPeriodData data, DateTime now)
+    {
+        var played = data.Matches.Where(m => m.UserIds.Contains(userId)).ToList();
+        if (played.Count == 0) yield break;
+        var last10 = played.Take(10).ToList();
+
+        foreach (var period in MatchPeriod.All)
+        {
+            var pGoal = 0.75m * PeriodRate(played, s => s.UserScored(userId, period))
+                        + 0.25m * PeriodRate(last10, s => s.UserScored(userId, period));
+            var pPenalty = 0.75m * PeriodRate(played, s => s.UserPenalized(userId, period))
+                           + 0.25m * PeriodRate(last10, s => s.UserPenalized(userId, period));
+            yield return PeriodRow(match.Id, OddsBetType.UserPeriodGoal, userId, period, pGoal, now);
+            yield return PeriodRow(match.Id, OddsBetType.UserPeriodPenalty, userId, period, pPenalty, now);
+        }
+    }
+
+    private IEnumerable<MatchOdds> BuildTeamPeriodOdds(Match match, TeamWinProbabilities teams, SeasonPeriodData data, DateTime now)
+    {
+        var all = data.Matches.Where(m => m.HomeTeamId == teams.HostedTeamId || m.AwayTeamId == teams.HostedTeamId).ToList();
+        if (all.Count == 0) yield break;
+        var last10 = all.Take(10).ToList();
+        bool hostedIsHome = match.HomeTeamId == teams.HostedTeamId;
+        var sameSide = all.Where(m => (m.HomeTeamId == teams.HostedTeamId) == hostedIsHome).ToList();
+
+        decimal Blend(Func<MatchPeriodSummary, bool> happened)
+        {
+            var pSeason = PeriodRate(all, happened);
+            var pSameSide = sameSide.Count == 0 ? pSeason : PeriodRate(sameSide, happened);
+            return 0.65m * pSeason + 0.20m * PeriodRate(last10, happened) + 0.15m * pSameSide;
+        }
+
+        foreach (var period in MatchPeriod.All)
+        {
+            foreach (var (teamId, isOpponent) in new[] { (teams.HostedTeamId, false), (teams.OpponentTeamId, true) })
+            {
+                yield return PeriodRow(match.Id, OddsBetType.TeamPeriodGoal, teamId, period, Blend(s => s.TeamScored(isOpponent, period)), now);
+                yield return PeriodRow(match.Id, OddsBetType.TeamPeriodPenalty, teamId, period, Blend(s => s.TeamPenalized(isOpponent, period)), now);
+            }
+        }
+    }
+
+    private static MatchOdds PeriodRow(int matchId, OddsBetType betType, int targetId, int period, decimal probability, DateTime now) =>
+        new()
+        {
+            MatchId = matchId, BetType = betType, TargetId = targetId, Period = period,
+            Probability = probability, Odds = ComputeOdds(matchId, probability), ComputedOn = now,
+        };
+
+    // Period rows no longer produced (market closed again, player left the season, ...) are dropped
+    // so they can't be shown or bet on with stale odds.
+    private async Task RemoveStalePeriodOddsAsync(int matchId, List<MatchOdds> produced)
+    {
+        var kept = produced
+            .Where(o => IsPeriodBetType(o.BetType))
+            .Select(o => (o.BetType, o.TargetId, o.Period))
+            .ToHashSet();
+        var periodTypes = new List<OddsBetType> { OddsBetType.UserPeriodGoal, OddsBetType.UserPeriodPenalty, OddsBetType.TeamPeriodGoal, OddsBetType.TeamPeriodPenalty };
+        var stale = (await _db.MatchOdds
+                .Where(o => o.MatchId == matchId && periodTypes.Contains(o.BetType))
+                .ToListAsync())
+            .Where(o => !kept.Contains((o.BetType, o.TargetId, o.Period)))
+            .ToList();
+        if (stale.Count == 0) return;
+        _db.MatchOdds.RemoveRange(stale);
+        await _db.SaveChangesAsync();
     }
 
     public Task<int> RecalculateAllUpcomingAsync() => ExclusiveAsync(RecalculateAllUpcomingCoreAsync);
@@ -381,9 +474,17 @@ public class BettingOddsService : IBettingOddsService
             && opponentShutoutRow.Odds >= BettingConstants.MinBettableOdds
             ? opponentShutoutRow.Odds : null;
 
+        var periodOdds = matchOddsRows
+            .Where(o => IsPeriodBetType(o.BetType) && o.TargetId.HasValue && o.Period.HasValue
+                        && o.Probability >= BettingConstants.MinBettableProbability
+                        && o.Odds >= BettingConstants.MinBettableOdds)
+            .OrderBy(o => o.BetType).ThenBy(o => o.TargetId).ThenBy(o => o.Period)
+            .Select(o => new PeriodOddsDto(o.BetType, o.TargetId!.Value, o.Period!.Value, o.Odds))
+            .ToList();
+
         var computedOn = matchOddsRows.Max(o => o.ComputedOn);
         return new MatchOddsDto(teamWin, userGoal, userPenalty, userPlusPoint, userMinusPoint,
-            matchTotalGoals, hostedShutoutOdds, opponentShutoutOdds, computedOn);
+            matchTotalGoals, hostedShutoutOdds, opponentShutoutOdds, computedOn, periodOdds);
     }
 
     // ── Probability helpers ─────────────────────────────────────────────────────
@@ -745,6 +846,9 @@ public class BettingOddsService : IBettingOddsService
         return result;
     }
 
+    private sealed record SeasonPeriodMatch(int HomeTeamId, int AwayTeamId, MatchPeriodSummary Summary, HashSet<int> UserIds);
+    private sealed record SeasonPeriodData(IReadOnlyList<SeasonPeriodMatch> Matches);
+
     private record UserEventCounts(List<int> Last10, List<int> Curr, List<int> Prev, bool HasPrev);
 
     private static OddsBetType UserEventKindToBetType(UserEventKind kind) => kind switch
@@ -817,7 +921,7 @@ public class BettingOddsService : IBettingOddsService
     private async Task UpsertMatchOddsAsync(int matchId, List<MatchOdds> newOdds)
     {
         var distinctOdds = newOdds
-            .GroupBy(o => (o.MatchId, o.BetType, o.TargetId))
+            .GroupBy(o => (o.MatchId, o.BetType, o.TargetId, o.Period))
             .Select(g => g.Last())
             .ToList();
 
@@ -842,7 +946,7 @@ public class BettingOddsService : IBettingOddsService
             foreach (var odds in distinctOdds)
             {
                 var existing = allKnownOdds.FirstOrDefault(o =>
-                    o.BetType == odds.BetType && o.TargetId == odds.TargetId);
+                    o.BetType == odds.BetType && o.TargetId == odds.TargetId && o.Period == odds.Period);
                 if (existing == null)
                 {
                     _db.MatchOdds.Add(odds);
@@ -966,6 +1070,42 @@ public class BettingOddsService : IBettingOddsService
             }
             foreach (var group in distributions.GroupBy(d => (d.UserId, d.SeasonId, d.BetType)))
                 _seasonCounts[group.Key] = group.SelectMany(d => Enumerable.Repeat(d.Occurrences, d.MatchCount)).ToList();
+        }
+
+        private readonly Dictionary<int, SeasonPeriodData> _periodData = [];
+
+        // The season's completed matches that were recorded period by period, newest first, with
+        // who played each one — shared by every match of the batch in that season.
+        public async Task<SeasonPeriodData> GetSeasonPeriodDataAsync(int seasonId)
+        {
+            if (_periodData.TryGetValue(seasonId, out var cached)) return cached;
+
+            var matches = await db.Matches
+                .AsNoTracking()
+                .Where(m => m.SeasonId == seasonId
+                            && m.CompletionType != CompletionType.None
+                            && m.CompletionType != CompletionType.InProgress)
+                .OrderByDescending(m => m.MatchDate)
+                .ThenByDescending(m => m.MatchNumber)
+                .Select(m => new { m.Id, m.HomeTeamId, m.AwayTeamId })
+                .ToListAsync();
+            var ids = matches.Select(m => m.Id).ToList();
+            var summaries = await MatchPeriodTimeline.LoadAsync(db, ids);
+            var participants = (await db.UserMatches
+                    .AsNoTracking()
+                    .Where(um => ids.Contains(um.MatchId))
+                    .Select(um => new { um.MatchId, um.UserId })
+                    .ToListAsync())
+                .GroupBy(x => x.MatchId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.UserId).ToHashSet());
+
+            var data = new SeasonPeriodData(matches
+                .Where(m => summaries.ContainsKey(m.Id))
+                .Select(m => new SeasonPeriodMatch(m.HomeTeamId, m.AwayTeamId, summaries[m.Id],
+                    participants.GetValueOrDefault(m.Id) ?? []))
+                .ToList());
+            _periodData[seasonId] = data;
+            return data;
         }
 
         public async Task<UserEventCounts> GetCountsAsync(int userId, int currentSeasonId, UserEventKind kind)

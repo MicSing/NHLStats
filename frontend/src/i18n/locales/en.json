@@ -694,6 +694,31 @@
         "shutoutWinHeader": "Shutout Win",
         "goalsShort": "goals",
         "shutoutShort": "shutout",
+        "marketTabs": {
+            "label": "Bet categories",
+            "match": "Match",
+            "players": "Players",
+            "periods": "Periods",
+            "picked": "{{count}} on ticket"
+        },
+        "periods": {
+            "short": "P{{period}}",
+            "otShort": "OT",
+            "long": "Period {{period}}",
+            "overtime": "Overtime",
+            "goalIn": "Goal – {{period}}",
+            "penaltyIn": "Penalty – {{period}}",
+            "ourTeam": "our team",
+            "opponent": "opponent",
+            "who": "Who",
+            "kind": "Bet kind",
+            "notAvailable": "Period bets open once the season has at least 10 finished matches recorded period by period.",
+            "nothingBettable": "No period bets are available for this match.",
+            "hint": "Wins if the team or player scores at least one goal (takes at least one penalty) in that period. OT = overtime.",
+            "conflictSame": "This period bet is already on the ticket.",
+            "conflictWholeMatch": "A player's period bet can't be combined with the same player's whole-match bet.",
+            "conflictHostedTeam": "A player's period bet can't be combined with a bet on our team in the same period."
+        },
         "tickets": {
             "sort": "Sort",
             "sortNewest": "Newest created",
@@ -755,7 +780,11 @@
                 "UserMinusPoint": "Minus Points",
                 "MatchTotalGoals": "Total Goals",
                 "HostedShutoutWin": "Hosted Shutout Win",
-                "OpponentShutoutWin": "Opponent Shutout Win"
+                "OpponentShutoutWin": "Opponent Shutout Win",
+                "UserPeriodGoal": "Player goal in period",
+                "UserPeriodPenalty": "Player penalty in period",
+                "TeamPeriodGoal": "Team goal in period",
+                "TeamPeriodPenalty": "Team penalty in period"
             }
         }
     },

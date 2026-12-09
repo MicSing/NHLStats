@@ -5,7 +5,7 @@ import { ApiError } from '../../services/apiClient'
 import { bettingService } from '../../services/bettingService'
 import type { BettingBalanceDto, BetDto, CreateBetLegDto, MatchOddsDto, OddsChangedLegDto } from '../../types/bet'
 import type { FutureMatch } from '../../types/match'
-import { type DraftLeg, legKey, matchHasLegOfType, shutoutWinTypes, teamOutcomeTypes } from './bettingTypes'
+import { type DraftLeg, findPeriodConflict, isPeriodBetType, legKey, matchHasLegOfType, shutoutWinTypes, teamOutcomeTypes } from './bettingTypes'
 import LiveTicketsSection from './LiveTicketsSection'
 import MarketsSection from './MarketsSection'
 import { loadDraft, saveDraft } from './draftStorage'
@@ -39,7 +39,10 @@ async function resolveUpdatedLeg(
     let maxOccasions = leg.maxOccasions
     let minOccasions = leg.minOccasions
 
-    if (leg.betType === 'TeamWin') {
+    if (isPeriodBetType(leg.betType)) {
+        const target = leg.betType === 'TeamPeriodGoal' || leg.betType === 'TeamPeriodPenalty' ? leg.teamId : leg.userId
+        newOdds = odds.periodOdds?.find((p) => p.market === leg.betType && p.targetId === target && p.period === leg.period)?.odds ?? null
+    } else if (leg.betType === 'TeamWin') {
         if (leg.teamId === match.homeTeamId) newOdds = odds.teamWin?.homeOdds ?? null
         else if (leg.teamId === match.awayTeamId) newOdds = odds.teamWin?.awayOdds ?? null
     } else if (leg.betType === 'TeamWinOrDraw') {
@@ -318,8 +321,13 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     const addLeg = (leg: Omit<DraftLeg, 'key' | 'maxOccasions'> & { maxOccasions?: number }) => {
         const occasions = leg.occasions ?? 1
         const maxOccasions = leg.maxOccasions ?? occasions
-        const key = legKey(leg.matchId, leg.betType, leg.userId ?? leg.teamId ?? null, occasions)
+        const key = legKey(leg.matchId, leg.betType, leg.userId ?? leg.teamId ?? null, occasions, leg.period)
         if (draftLegs.some((l) => l.key === key)) return
+        const periodConflict = findPeriodConflict(draftLegs, leg, matches.find((m) => m.id === leg.matchId)?.hostedTeamId)
+        if (periodConflict) {
+            error(t(periodConflict))
+            return
+        }
         if (teamOutcomeTypes.includes(leg.betType)) {
             if (draftLegs.some((l) => l.matchId === leg.matchId && teamOutcomeTypes.includes(l.betType))) {
                 error(t('betting.oneMatchResultPerMatch'))
@@ -383,7 +391,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
         setDraftLegs((prev) =>
             prev.map((l) => {
                 if (l.key !== key) return l
-                const newKey = legKey(l.matchId, l.betType, l.userId ?? l.teamId ?? null, occasions)
+                const newKey = legKey(l.matchId, l.betType, l.userId ?? l.teamId ?? null, occasions, l.period)
                 return { ...l, occasions, odds: newOdds, maxOccasions, key: newKey }
             }),
         )
@@ -437,6 +445,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                 teamId: l.teamId ?? undefined,
                 occasions: l.occasions,
                 expectedOdds: l.odds,
+                ...(l.period != null ? { period: l.period } : {}),
             })),
         }
         try {
@@ -498,6 +507,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
                     selectedMatchId != null &&
                     draftLegs.some((l) => l.matchId === selectedMatchId && shutoutWinTypes.includes(l.betType))
                 }
+                matchLegs={selectedMatchId != null ? draftLegs.filter((l) => l.matchId === selectedMatchId) : []}
                 onAddLeg={addLeg}
             />
 
