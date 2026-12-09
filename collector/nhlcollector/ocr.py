@@ -281,7 +281,7 @@ def tight(clean, border: int = 10):
 
 # ─── banners ───────────────────────────────────────────────────────────────
 
-_GOAL_LINE = re.compile(r"\bG[O0]AL\b|\bG[O0]AL[\[(|]|SCORES|GÓL", re.I)
+_GOAL_LINE = re.compile(r"\bG[O0Q]{1,2}AL\b|\bG[O0Q]{1,2}AL[\[(|I1]|SCORES|GÓL", re.I)
 _ASSIST_LINE = re.compile(r"ASS[I1l]ST", re.I)
 _PENALTY_LINE = re.compile(r"PENALTY|MINOR|MAJOR|TRIPPING|HOOKING|SLASHING|ROUGHING|INTERFERENCE|HOLDING", re.I)
 _UNASSISTED = re.compile(r"UNASSISTED", re.I)
@@ -314,9 +314,9 @@ def parse_banner(text: str | None) -> dict | None:
     names: list[str] = []
     for i, ln in enumerate(lines):
         if i == keyword_line:
-            ln = re.sub(r"G[O0]AL\s*(?:[\[(|{]\s*\w{1,2}\s*[\])|}]?|\w{1,2}\s*[\])|}])", "GOAL", ln, flags=re.I)  # 'GOAL[1]'
+            ln = re.sub(r"G[O0Q]{1,2}AL\s*(?:[\[(|{]\s*\w{1,2}\s*[\])|}]?|\w{1,2}\s*[\])|}])", "GOAL", ln, flags=re.I)  # 'GOAL[1]'
             # 'GOAL MACKINNON Assist: MAKAR' on one line: keep what follows the keyword
-            ln = ",".join(re.split(r"G[O0]AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
+            ln = ",".join(re.split(r"G[O0Q]{1,2}AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
         for part in re.split(r"[,;/]", ln):
             part = re.sub(r"[^\w' .-]", "", part).strip(" .-'")
             if len(part) >= 3 and not part.isdigit():  # shorter bits are OCR noise ('GOAL[1]' read as 'IT')

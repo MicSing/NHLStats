@@ -60,13 +60,20 @@ public record IngestEventDto(
     string? MediaRef = null,
     DateTime? OccurredAt = null);
 
-public record IngestEventBatchDto(List<IngestEventDto> Events);
+/// <param name="Apply">
+/// Live mode: write the events right away, as if an admin confirmed them (they can still be edited in
+/// the match detail). False (the Collector's --test mode) keeps them as proposals waiting for review.
+/// </param>
+public record IngestEventBatchDto(List<IngestEventDto> Events, bool Apply = false);
 
 public record IngestEventResultDto(
     string ClientEventId,
     int? ProposalId,
     bool Duplicate,
-    string? Error);
+    string? Error,
+    /// <summary>The event was written (apply mode). False with <see cref="ApplyError"/>: it stays a proposal.</summary>
+    bool Applied = false,
+    string? ApplyError = null);
 
 public record ProposalAssistDto(int UserId, string? UserName, int RosterPlayerId, string? PlayerName);
 

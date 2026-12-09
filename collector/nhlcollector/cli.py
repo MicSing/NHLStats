@@ -11,10 +11,11 @@ from .api import ApiError, NhlStatsClient
 from .config import load_config
 from .obs import ObsBridge
 from .outbox import Outbox
-from .recorder import Recorder
 from .session import CommandError
-from .ocr import TesseractReader, resolve_aliases
-from .rings import resolve_colors
+from .ocr import TesseractReader
+from .runlog import RunLog
+from .runner import MatchRunner, configure_watcher
+from .video import VideoBridge, VideoSource, format_time, parse_time
 from .vision import FrameWatcher, QuestionQueue, RegionStore
 from .web import WebApp, start_web
 
@@ -45,22 +46,6 @@ def _print_users(ctx: dict) -> None:
           + ", ".join(p["surname"] for p in ctx["roster"][:8]) + (" …" if len(ctx["roster"]) > 8 else ""))
 
 
-def _choose_match(client: NhlStatsClient, match_id: int | None) -> int:
-    if match_id:
-        return match_id
-    matches = client.open_matches()
-    if not matches:
-        sys.exit("Žiadny otvorený zápas v aktívnej sezóne. Vytvor ho v NHLStats alebo zadaj --match.")
-    print("Otvorené zápasy:")
-    for i, m in enumerate(matches, 1):
-        print(f"  {i}. #{m['matchNumber']} {m['homeTeamShortName']} – {m['awayTeamShortName']}"
-              f"  ({m['seasonName']}, {m['homeScore']}:{m['awayScore']}, {m['completionType']})")
-    while True:
-        choice = input("Vyber zápas (číslo): ").strip()
-        if choice.isdigit() and 1 <= int(choice) <= len(matches):
-            return matches[int(choice) - 1]["id"]
-
-
 def _status(client: NhlStatsClient, outbox: Outbox, match_id: int) -> None:
     items = outbox.items
     failed = [i for i in items if i["error"]]
@@ -78,10 +63,31 @@ def _status(client: NhlStatsClient, outbox: Outbox, match_id: int) -> None:
     print("Na serveri: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "nič"))
 
 
+def _match_ids(text: str | None) -> list[int] | None:
+    if not text:
+        return None
+    try:
+        return [int(x) for x in text.replace(" ", "").split(",") if x]
+    except ValueError:
+        sys.exit(f"--match: zadaj čísla zápasov oddelené čiarkou, napr. --match 101,102 (nie '{text}').")
+
+
 def run(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="nhlcollector", description="Zápis udalostí zápasu do NHLStats.")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
-    parser.add_argument("--match", type=int, help="Id zápasu (inak sa vyberie zo zoznamu)")
+    parser.add_argument("--match", help="Id zápasu alebo zoznam v poradí, ako idú za sebou (101,102,103). "
+                                        "Inak sa ďalší zápas zistí z NHLStats.")
+    parser.add_argument("--test", action="store_true",
+                        help="Testovací režim: udalosti idú do NHLStats iba ako návrhy na potvrdenie.")
+    parser.add_argument("--video", type=Path, help="Prehrať nahrávku namiesto obrazu z OBS (potrebuje ffmpeg).")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="Rýchlosť prehrávania videa (1 = reálny čas, 4 = 4× rýchlejšie, 0 = čo najrýchlejšie).")
+    parser.add_argument("--start", default="0", help="Začať video od času, napr. 1:23:45.")
+    parser.add_argument("--step", type=float, default=1.0, help="Sekundy videa medzi analyzovanými snímkami.")
+    parser.add_argument("--auto-after", type=float, default=20.0,
+                        help="Po koľkých sekundách (hry) sa tip appky zapíše sám, ak ho nik neopraví (0 = nikdy).")
+    parser.add_argument("--no-verify", action="store_true",
+                        help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
     args = parser.parse_args(argv)
 
@@ -96,86 +102,76 @@ def run(argv: list[str] | None = None) -> None:
     except httpx.HTTPError as exc:
         sys.exit(f"Server {cfg.api.url} nie je dostupný: {exc}")
     print(f"Pripojené k {cfg.api.url} ako '{who['name']}'.")
-
-    match_id = _choose_match(client, args.match)
-    ctx = client.context(match_id)
-    m = ctx["match"]
-    print(f"\nZápas #{m['matchNumber']} {m['homeTeamShortName']} – {m['awayTeamShortName']}"
-          f" ({'doma' if ctx['hostedIsHome'] else 'vonku'})")
-    _print_users(ctx)
-
-    obs = ObsBridge(cfg.obs, cfg.data_dir / f"match-{match_id}")
-    if obs.connect():
-        print("OBS pripojené: pri každej udalosti sa uloží screenshot a Replay Buffer.")
+    if args.test:
+        print("TESTOVACÍ REŽIM: udalosti idú iba ako návrhy, potvrdíš ich v detaile zápasu.")
     else:
-        print(f"OBS nepripojené ({obs.error}), udalosti sa zapisujú bez obrazu.")
+        print("OSTRÝ REŽIM: udalosti sa zapisujú priamo do NHLStats (opraviť ich vieš v detaile zápasu).")
 
-    outbox = Outbox(cfg.data_dir / f"match-{match_id}" / "outbox.json")
-    recorder = Recorder(client, ctx, obs, outbox)
+    video = None
+    if args.video:
+        video = VideoSource(args.video, step=args.step, start=parse_time(args.start))
+        bridge = VideoBridge(video, cfg.data_dir)
+        if not bridge.connect():
+            sys.exit(f"Video sa nedá otvoriť: {bridge.error}")
+        print(f"Video {args.video.name}: {format_time(video.duration)}, od {format_time(video.start)}, "
+              f"rýchlosť {'čo najvyššia' if args.speed <= 0 else f'{args.speed:g}×'}.")
+    else:
+        bridge = ObsBridge(cfg.obs, cfg.data_dir)
+        if bridge.connect():
+            print("OBS pripojené: obraz pre rozpoznávanie a screenshot pri každej udalosti.")
+        else:
+            print(f"OBS nepripojené ({bridge.error}), bez obrazu sa dá zapisovať iba ručne.")
+
+    reader = TesseractReader()
+    questions = QuestionQueue()
+    watcher = FrameWatcher(bridge.grab_frame, RegionStore(cfg.data_dir / "regions.json"), questions, reader=reader)
+    if video:
+        watcher.now = video.now
+        questions.clock = video.now
+        watcher.interval = 0 if args.speed <= 0 else args.step / args.speed
+    log = RunLog(cfg.data_dir, position=(lambda: video.position) if video else (lambda: None))
+    # A replay keeps its outboxes in the run folder: re-running a recording starts clean.
+    data_dir = log.dir if video else cfg.data_dir
+    runner = MatchRunner(client, watcher, bridge, data_dir=data_dir, log=log, apply=not args.test,
+                         match_ids=_match_ids(args.match), verify=not args.no_verify, auto_after=args.auto_after,
+                         home_first=cfg.vision.home_first, team_aliases=cfg.teams,
+                         configure=lambda w, ctx: configure_watcher(w, ctx, cfg, log.say), video=video)
+    if reader.available:
+        print("Čítanie scoreboardu (OCR) zapnuté.")
+    else:
+        print(f"Čítanie scoreboardu vypnuté ({reader.error}). Pozri README, časť OCR.")
+    if not watcher.pillow:
+        print("Rozpoznávanie z obrazu je vypnuté: chýba Pillow (pip install -e \".[vision]\").")
+    print(f"Výstup behu (log, čítania OCR, snímky): {log.dir}")
+    try:
+        runner.start()
+    except (httpx.HTTPError, ApiError) as exc:
+        sys.exit(f"Ďalší zápas sa nepodarilo zistiť: {exc}")
+
     stop = threading.Event()
-
-    def flush(verbose: bool = False) -> None:
-        sent, error = recorder.flush()
-        if error and verbose:
-            print(f"  (neodoslané, skúsim znova: {error})")
-        elif sent and verbose:
-            print(f"  odoslané ({sent})")
 
     def background_flush() -> None:
         while not stop.wait(15):
-            flush()
+            runner.flush_all()
 
     threading.Thread(target=background_flush, daemon=True).start()
-    flush(verbose=True)
-
-    reader = TesseractReader()
-    watcher = FrameWatcher(obs.grab_frame, RegionStore(cfg.data_dir / "regions.json"), QuestionQueue(), reader=reader)
-    watcher.context = ctx
-    watcher.home_first = cfg.vision.home_first
-    watcher.controlled_box = cfg.vision.controlled_box
-    # Ring colours: per position from NHLStats (admin → API kľúče), [colors] in config.toml overrides.
-    watcher.user_colors = {u["userId"]: u["color"] for u in ctx["users"] if u.get("color")}
-    overrides, color_warnings = resolve_colors(cfg.colors, ctx["users"])
-    watcher.user_colors.update(overrides)
-    if watcher.user_colors:
-        names = {u["userId"]: u["name"] for u in ctx["users"]}
-        print("  Farby: " + ", ".join(f"{names.get(uid, uid)} {c}" for uid, c in watcher.user_colors.items()))
-    for warning in color_warnings:
-        print(f"  {warning}")
-    if cfg.vision.controlled_user:
-        q = cfg.vision.controlled_user.strip().lower()
-        u = next((u for u in ctx["users"] if u["name"].lower() == q or str(u["userId"]) == q), None) \
-            or next((u for u in ctx["users"] if q in u["name"].lower()), None)
-        if u:
-            watcher.controlled_user_id = u["userId"]
-        else:
-            print(f"  [vision] controlled_user '{cfg.vision.controlled_user}' nie je v sezóne.")
-    watcher.aliases, alias_warnings = resolve_aliases(cfg.aliases, ctx["users"], ctx["roster"])
-    for warning in alias_warnings:
-        print(f"  {warning}")
-    watcher.on_game_change = recorder.on_game_change
-    recorder.game = watcher.game
+    watcher.start()
     server = None
     if args.port:
-        watcher.start()
         try:
-            server = start_web(WebApp(recorder, watcher), args.port)
-            print(f"Lokálna stránka: http://localhost:{args.port}  (obraz, sledované oblasti, otázky)")
-            if reader.available:
-                print("  Čítanie scoreboardu (OCR) zapnuté: tretina, čas, skóre a bannery.")
-            else:
-                print(f"  Čítanie scoreboardu vypnuté ({reader.error}). Pozri README, časť OCR.")
-            if not watcher.pillow:
-                print("  Detekcia zmeny skóre je vypnutá: chýba Pillow (pip install -e \".[vision]\").")
+            server = start_web(WebApp(None, watcher, runner), args.port)
+            print(f"Lokálna stránka: http://localhost:{args.port}  (obraz, sledované oblasti, stav)")
         except OSError as exc:
             print(f"Lokálnu stránku sa nepodarilo spustiť na porte {args.port}: {exc}")
     print(HELP)
 
     try:
-        while True:
+        while not runner.ended.is_set():
             try:
-                line = input(f"[{recorder.session.period_label}] > ").strip()
+                line = input(f"[{runner.recorder.session.period_label if runner.recorder else runner.state}] > ").strip()
             except EOFError:
+                # No keyboard (e.g. started from a script): keep going until the video or the matches end.
+                runner.ended.wait()
                 break
             cmd = line.split()[0].lower() if line else ""
             if cmd in ("q", "quit", "exit"):
@@ -183,19 +179,24 @@ def run(argv: list[str] | None = None) -> None:
             if cmd in ("h", "?", "help"):
                 print(HELP)
                 continue
+            recorder = runner.recorder
+            if recorder is None:
+                if line:
+                    print(f"  {runner.error or 'Zápas ešte nezačal: čakám, kým sa objaví na obrazovke.'}")
+                continue
             if cmd == "u":
-                _print_users(ctx)
+                _print_users(recorder.ctx)
                 continue
             if cmd == "s":
-                flush(verbose=True)
-                _status(client, outbox, match_id)
+                recorder.flush()
+                _status(client, recorder.outbox, recorder.match_id)
                 continue
             if cmd == "x":
-                pending = [i for i in outbox.items if not i["sent"]]
-                if pending and outbox.remove_unsent(pending[-1]["event"]["clientEventId"]):
+                pending = [i for i in recorder.outbox.items if not i["sent"]]
+                if pending and recorder.outbox.remove_unsent(pending[-1]["event"]["clientEventId"]):
                     print("  zrušené")
                 else:
-                    print("  nič na zrušenie (odoslané udalosti zamietni v NHLStats)")
+                    print("  nič na zrušenie (odoslané udalosti oprav v NHLStats)")
                 continue
             try:
                 event, display = recorder.record(line)
@@ -212,12 +213,15 @@ def run(argv: list[str] | None = None) -> None:
     finally:
         stop.set()
         watcher.stop()
+        if video:
+            video.close()
         if server:
             server.shutdown()
-        flush(verbose=True)
-        if outbox.pending_count:
-            print(f"Pozor: {outbox.pending_count} udalostí ešte nie je odoslaných. "
-                  "Odošlú sa pri ďalšom spustení pre tento zápas.")
+        runner.flush_all()
+        if runner.pending_count:
+            print(f"Pozor: {runner.pending_count} udalostí ešte nie je odoslaných. "
+                  "Pri živom zápase sa odošlú pri ďalšom spustení.")
+        print(f"Výstup behu: {log.dir}")
         client.close()
 
 

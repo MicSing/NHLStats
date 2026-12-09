@@ -148,7 +148,8 @@ class Question:
 
 
 class QuestionQueue:
-    def __init__(self, max_items: int = 50):
+    def __init__(self, max_items: int = 50, clock: Callable[[], float] = time.time):
+        self.clock = clock  # video time when replaying a recording
         self._items: list[Question] = []
         self._next = 1
         self._lock = threading.Lock()
@@ -156,7 +157,7 @@ class QuestionQueue:
 
     def ask(self, kind: str, text: str, frame: bytes | None, suggestion: dict | None = None) -> Question:
         with self._lock:
-            q = Question(self._next, kind, text, time.time(), frame, suggestion=suggestion)
+            q = Question(self._next, kind, text, self.clock(), frame, suggestion=suggestion)
             self._next += 1
             self._items.append(q)
             del self._items[:-self._max]
@@ -186,6 +187,14 @@ class QuestionQueue:
         with self._lock:
             return [q for q in self._items if q.status == "open"]
 
+    def dismiss_all(self, answer: str) -> int:
+        """Closes every open question (a match ended: its questions can't be answered any more)."""
+        with self._lock:
+            open_ = [q for q in self._items if q.status == "open"]
+            for q in open_:
+                q.status, q.answer = "dismissed", answer
+            return len(open_)
+
 
 class FrameWatcher:
     """
@@ -209,8 +218,20 @@ class FrameWatcher:
         self.regions = regions
         self.questions = questions
         self.interval = interval
-        self.detector = detector or ChangeDetector()
-        self.banner_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0)
+        # Seconds now: the wall clock live, the position in the video when replaying a recording,
+        # so "40 s after the goal" means 40 s of the game even at --speed 4.
+        self.now: Callable[[], float] = time.time
+        self.detector = detector or ChangeDetector(clock=lambda: self.now())
+        self.banner_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0, clock=lambda: self.now())
+        # Before a match is confirmed on the screen only the scoreboard's teams, period and clock
+        # are read; nothing is asked or recorded.
+        self.waiting = False
+        self.teams_every = 5  # during a match the teams are read every n-th frame (a new game started?)
+        self.on_teams: Callable[[tuple[str, str] | None, str | None], None] | None = None
+        self.on_tick_done: Callable[[], None] | None = None
+        self.on_no_frame: Callable[[], None] | None = None  # no frame this tick (OBS gone, or the video ended)
+        # Every tick's raw readings, for tuning OCR on recordings (see runlog.py).
+        self.on_readings: Callable[[dict, bytes], None] | None = None
         self.reader = reader
         self.game = GameState()
         self.context: dict = {"users": [], "roster": [], "hostedIsHome": True}
@@ -257,8 +278,33 @@ class FrameWatcher:
         self._stop.set()
 
     def _run(self) -> None:
-        while not self._stop.wait(self.interval):
+        # Fixed schedule: a slow OCR frame is not followed by a full extra wait. Replaying a video
+        # as fast as possible (interval 0) just runs tick after tick.
+        next_at = time.monotonic()
+        while not self._stop.is_set():
+            next_at += self.interval
+            delay = next_at - time.monotonic()
+            if delay > 0 and self._stop.wait(delay):
+                break
+            if delay < -5 * max(self.interval, 0.001):
+                next_at = time.monotonic()  # far behind: don't race to catch up
             self.tick()
+
+    def reset(self, context: dict | None = None) -> None:
+        """Forget the previous match: game state, detectors, banners and who skated with whom."""
+        from .gamestate import GameState
+
+        self.game = GameState()
+        self.detector.baseline = None
+        self.banner_detector.baseline = None
+        self.banners, self.parsed_banners = [], []
+        self._banner_reread_at = None
+        self._score_question = None
+        self.controlled, self._controlled_candidate = None, None
+        self.user_players, self._tag_candidates = {}, {}
+        self.readings = {}
+        if context is not None:
+            self.context = context
 
     def tick(self) -> None:
         try:
@@ -267,9 +313,11 @@ class FrameWatcher:
             self.error = str(exc) or exc.__class__.__name__
             return
         if frame is None:
+            if self.on_no_frame:
+                self.on_no_frame()
             return
         self.error = None
-        self.latest, self.latest_at = frame, time.time()
+        self.latest, self.latest_at = frame, time.time()  # wall clock: how fresh the page's picture is
         if not (self.pillow and self.detector_enabled):
             return
         from PIL import Image
@@ -282,12 +330,39 @@ class FrameWatcher:
             self.error = f"frame decode: {exc}"
             return
 
-        pixel_change = self.detector.feed(sig)
-        if self.ocr:
-            self._read_screen(image, frame)
-        # Without a readable score, fall back to "something changed in the score area".
-        if pixel_change and self.game.score is None:
-            self.questions.ask("score_change", "Zmenilo sa skóre. Čo sa stalo?", frame)
+        if self.waiting:
+            self._read_waiting(image, frame)
+        else:
+            pixel_change = self.detector.feed(sig)
+            if self.ocr:
+                self._read_screen(image, frame)
+            # Without a readable score, fall back to "something changed in the score area".
+            if pixel_change and self.game.score is None and not self.waiting:
+                self.questions.ask("score_change", "Zmenilo sa skóre. Čo sa stalo?", frame)
+        if self.on_tick_done:
+            self.on_tick_done()
+
+    def _read_teams(self, image) -> str | None:
+        return self.reader.read(image, self.regions.get("teams"), "teams") if self.ocr else None
+
+    def _read_waiting(self, image, frame: bytes) -> None:
+        """No match yet: read which teams play (and the period, to skip a FINAL screen of the last game)."""
+        from .matchcheck import parse_teams
+        from .ocr import parse_clock, parse_period
+
+        if not self.ocr:
+            return
+        r = self.reader
+        raw_period = r.read(image, self.regions.get("period"), "period")
+        raw_clock = r.read(image, self.regions.get("clock"), "clock")
+        raw_teams = self._read_teams(image)
+        period = parse_period(raw_period)
+        self.readings = {"period": raw_period, "clock": raw_clock, "teams": raw_teams,
+                         "state": {"period": period, "clock": parse_clock(raw_clock), "score": None}}
+        if self.on_readings:
+            self.on_readings(self.readings, frame)
+        if self.on_teams:
+            self.on_teams(parse_teams(raw_teams), period)
 
     # ─── OCR-driven logic ─────────────────────────────────────────────────
 
@@ -299,7 +374,7 @@ class FrameWatcher:
         raw_clock = r.read(image, self.regions.get("clock"), "clock")
         raw_score = r.read(image, self.regions.get("score"), "score")
         banner_text = None
-        now = time.time()
+        now = self.now()
         if self.banner_detector.feed(signature(image, self.regions.get("banner"))) or self.banner_detector.baseline is None:
             banner_text = r.read(image, self.regions.get("banner"), "text")
             # Banners slide in: read once more when it has settled.
@@ -317,9 +392,12 @@ class FrameWatcher:
         raw_controlled = r.read(image, self.regions.get("controlled"), "line") if self.controlled_box else None
         self._track_controlled(raw_controlled, now)
 
+        raw_teams = self._read_teams(image) if self.on_teams and self._ticks % self.teams_every == 0 else None
+
         changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock), parse_score(raw_score))
         self.readings = {
             "period": raw_period, "clock": raw_clock, "score": raw_score, "controlled": raw_controlled,
+            "teams": raw_teams or self.readings.get("teams"),
             "controlledPlayer": (self.controlled or {}).get("label"),
             "userPlayers": [{"userId": uid, "color": self.user_colors.get(uid), "player": m["label"],
                              "ago": round(now - m["at"])} for uid, m in self.user_players.items()],
@@ -327,6 +405,9 @@ class FrameWatcher:
             "state": {"period": self.game.period, "clock": self.game.clock,
                       "score": list(self.game.score) if self.game.score else None},
         }
+
+        if self.on_readings:
+            self.on_readings({**self.readings, "bannerRead": banner_text}, frame)
 
         for kind, value in changes:
             if kind == "score":
@@ -336,6 +417,9 @@ class FrameWatcher:
 
         if banner_text:
             self._on_banner(banner_text, frame)
+        if raw_teams and self.on_teams:
+            from .matchcheck import parse_teams
+            self.on_teams(parse_teams(raw_teams), self.game.period)
 
     def _track_controlled(self, text: str | None, now: float) -> None:
         """
@@ -408,7 +492,7 @@ class FrameWatcher:
 
     def _user_by_memory(self, roster_player_id, seconds: float = 300) -> int | None:
         """The user who was last seen skating with this hockey player (by ring colour)."""
-        now = time.time()
+        now = self.now()
         hits = [(m["at"], uid) for uid, m in self.user_players.items()
                 if m["rosterPlayerId"] == roster_player_id and now - m["at"] < seconds]
         return max(hits)[1] if hits else None
@@ -419,11 +503,11 @@ class FrameWatcher:
         return c if c and at - seconds <= c["at"] <= at + 1 and c.get("rosterPlayerId") else None
 
     def _recent_banner_text(self, seconds: float = 20) -> str:
-        now = time.time()
+        now = self.now()
         return " | ".join(x for t, x in self.banners if now - t < seconds)
 
     def _recent(self, kind: str, seconds: float = 40) -> dict | None:
-        now = time.time()
+        now = self.now()
         return next((b for b in reversed(self.parsed_banners) if b["type"] == kind and now - b["at"] < seconds), None)
 
     def _on_score_change(self, change, frame: bytes) -> None:
@@ -442,7 +526,7 @@ class FrameWatcher:
         goal_banner = self._recent("goal")
         suggestion["clock"] = (goal_banner or {}).get("clock") or self.game.clock
         q = self.questions.ask("score_change", self._goal_text(suggestion, home, away), frame, suggestion)
-        self._score_question = (q.id, time.time())
+        self._score_question = (q.id, self.now())
 
     def _resolve(self, name: str) -> dict | None:
         """A name from a banner → {"userId", "rosterPlayerId", "label"}: roster surname first, then aliases."""
@@ -482,7 +566,7 @@ class FrameWatcher:
             scorer = self._resolve(found[0]["surname"]) if found else None
             assist_names = [p["surname"] for p in found[1:]]
         # Who the console controlled just before the goal (the banner time, else now).
-        controlled = self._controlled_before(goal["at"] if goal else time.time())
+        controlled = self._controlled_before(goal["at"] if goal else self.now())
         if controlled:
             if not scorer:
                 scorer = {**controlled, "source": "controlled"}
@@ -522,7 +606,7 @@ class FrameWatcher:
 
         parsed = parse_banner(text)
         if parsed:
-            now = time.time()
+            now = self.now()
             last = self.parsed_banners[-1] if self.parsed_banners else None
             if last and now - last["at"] < 10 and last["type"] == parsed["type"] and last["names"] == parsed["names"]:
                 return  # the same banner read again
@@ -543,7 +627,7 @@ class FrameWatcher:
             return
 
         # A goal or assists banner shortly after the score changed: fill in the open question.
-        if self._score_question and time.time() - self._score_question[1] < 40:
+        if self._score_question and self.now() - self._score_question[1] < 40:
             qid = self._score_question[0]
             q = self.questions.get(qid)
             if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "goal":

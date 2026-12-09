@@ -47,9 +47,20 @@ class NhlStatsClient:
     def context(self, match_id: int) -> dict:
         return self._request("GET", f"/api/ingest/matches/{match_id}/context")
 
-    def submit_events(self, match_id: int, events: list[dict]) -> list[dict]:
-        body = self._request("POST", f"/api/ingest/matches/{match_id}/events", json={"events": events})
+    def submit_events(self, match_id: int, events: list[dict], *, apply: bool = False) -> list[dict]:
+        """apply: live mode, the events are written right away; otherwise they wait as proposals (--test)."""
+        body = self._request("POST", f"/api/ingest/matches/{match_id}/events", json={"events": events, "apply": apply})
         return body["results"]
+
+    def next_match(self, exclude: list[int] | None = None) -> dict | None:
+        """The match to be played next, skipping `exclude`; None when no open match is left."""
+        params = {"exclude": ",".join(str(i) for i in exclude)} if exclude else None
+        try:
+            return self._request("GET", "/api/ingest/matches/next", params=params)
+        except ApiError as exc:
+            if exc.status == 404:
+                return None
+            raise
 
     def proposals(self, match_id: int) -> list[dict]:
         return self._request("GET", f"/api/ingest/matches/{match_id}/events")

@@ -42,6 +42,8 @@ class Config:
     aliases: dict = field(default_factory=dict)
     # NHLStats user → ring colour in the game ("Michal" = "green").
     colors: dict = field(default_factory=dict)
+    # Team abbreviation on the game's scoreboard → short name in NHLStats ("ITC" = "COL").
+    teams: dict = field(default_factory=dict)
     data_dir: Path = Path("collector-data")
 
 
@@ -61,4 +63,5 @@ def load_config(path: Path | None) -> Config:
 
     return Config(api=api, obs=obs, vision=VisionConfig(**raw.get("vision", {})),
                   aliases=dict(raw.get("aliases", {})), colors=dict(raw.get("colors", {})),
+                  teams=dict(raw.get("teams", {})),
                   data_dir=data_dir)
