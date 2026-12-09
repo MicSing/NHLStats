@@ -69,7 +69,8 @@ export default function UserStatsPage() {
     }, [])
 
     useEffect(() => {
-        cacheService.getDashboardData()
+        // Player stats cover every season, including those without plus/minus points.
+        cacheService.getDashboardData(true)
             .then((data) => setDashboardData(data))
             .catch(() => setDashboardData(null))
     }, [])

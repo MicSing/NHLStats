@@ -497,13 +497,15 @@ public class MatchStatsService : IMatchStatsService
         return result;
     }
 
-    public async Task<IEnumerable<PeriodPlusMinusDto>> GetAllTimePlusMinusTrendAsync()
+    public async Task<IEnumerable<PeriodPlusMinusDto>> GetAllTimePlusMinusTrendAsync(IReadOnlySet<int>? excludedSeasonIds = null)
     {
-        var allSeasons = await _db.Seasons
+        var allSeasons = (await _db.Seasons
             .AsNoTracking()
             .Include(s => s.SeasonUsers).ThenInclude(su => su.User)
             .OrderBy(s => s.StartedOn)
-            .ToListAsync();
+            .ToListAsync())
+            .Where(s => excludedSeasonIds is null || !excludedSeasonIds.Contains(s.Id))
+            .ToList();
 
         var userMatches = await _db.UserMatches
             .AsNoTracking()

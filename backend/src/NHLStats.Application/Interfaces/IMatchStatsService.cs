@@ -8,7 +8,7 @@ public interface IMatchStatsService
     Task<UserPointReasonBreakdownDto?> GetUserPointReasonBreakdownAsync(int userId, int? seasonId = null);
     Task<IEnumerable<HeadToHeadMatchDto>> GetHeadToHeadAsync(int teamId, int hostedTeamId);
     Task<IEnumerable<SeasonMatchHistoryDto>> GetUserMatchHistoryAsync(int userId, int? seasonId = null);
-    Task<IEnumerable<PeriodPlusMinusDto>> GetAllTimePlusMinusTrendAsync();
+    Task<IEnumerable<PeriodPlusMinusDto>> GetAllTimePlusMinusTrendAsync(IReadOnlySet<int>? excludedSeasonIds = null);
     Task<IEnumerable<PeriodPlusMinusDto>> GetWeeklyPlusMinusTrendAsync(int desiredWeeks = 6);
     Task<List<PeriodPlusMinusDto>> BuildWeeklyPeriodsAsync(int seasonId);
 }

@@ -5,6 +5,7 @@ namespace NHLStats.Application.Interfaces;
 
 public interface IStatsService
 {
-    Task<DashboardDataDto> GetDashboardDataAsync();
+    /// <param name="includeNoPointsSeasons">Whether seasons without plus/minus points are included.</param>
+    Task<DashboardDataDto> GetDashboardDataAsync(bool includeNoPointsSeasons = false);
     Task<SeasonTotalsDto> GetSeasonTotalsAsync(MatchPhase? phase = null);
 }
