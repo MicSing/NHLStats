@@ -39,6 +39,18 @@ public record TopRosterPlayerDto(
     string? TeamShortName,
     int Count);
 
+/// <summary>A roster player a user records most often (goals + penalties) in a season.</summary>
+public record FrequentRosterPlayerDto(
+    int RosterPlayerId,
+    string FirstName,
+    string Surname,
+    int Count);
+
+/// <summary>Per-user shortlist of their most frequently recorded roster players.</summary>
+public record UserFrequentPlayersDto(
+    int UserId,
+    IReadOnlyList<FrequentRosterPlayerDto> Players);
+
 public record UserGoalCountDto(int UserId, string UserName, int Count);
 
 public record RosterScorerBySeasonDto(

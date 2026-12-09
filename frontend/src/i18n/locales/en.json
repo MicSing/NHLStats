@@ -813,6 +813,7 @@
         "goal": "Goal",
         "penalty": "Penalty",
         "noEntries": "No recorded events",
+        "frequentPlayers": "Frequent players",
         "searchPlayer": "Search player…",
         "selectPlayerFirst": "Select a player to enable goals & penalties",
         "playerActions": "Player Actions",

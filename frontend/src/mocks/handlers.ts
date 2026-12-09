@@ -708,6 +708,10 @@ export const handlers = [
         return res(ctx.status(204))
     }),
 
+    rest.get(`${BASE}/api/seasons/:seasonId/stats/frequent-players`, (_req, res, ctx) => {
+        return res(ctx.json([]))
+    }),
+
     rest.get(`${BASE}/api/seasons/:seasonId/stats/roster-scorers`, (req, res, ctx) => {
         if (Number(req.params.seasonId) === 1) return res(ctx.json(mockRosterScorers))
         return res(ctx.json([]))
