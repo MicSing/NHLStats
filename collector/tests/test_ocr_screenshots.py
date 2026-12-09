@@ -45,3 +45,8 @@ def test_goal_banner_keeps_clock_and_period_visible():
 def test_assists_banner():
     assert parse_banner(read("ea_assists_banner", "banner", "text")) == {"type": "assists", "names": ["WZRD", "GOGUEN"]}
     assert parse_clock(read("ea_assists_banner", "clock", "clock")) == "05:42"
+
+
+@pytest.mark.parametrize("name", ["ea_scoreboard", "ea_scoreboard_ot"])
+def test_team_abbreviations(name):
+    assert read(name, "teams", "teams") == "ITC WIZ"

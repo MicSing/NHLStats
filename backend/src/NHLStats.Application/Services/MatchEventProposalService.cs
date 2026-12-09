@@ -60,6 +60,25 @@ public class MatchEventProposalService : IMatchEventProposalService
         return matches.Select(ToSummary);
     }
 
+    public async Task<IngestMatchSummaryDto?> GetNextMatchAsync(IReadOnlyCollection<int> excludeIds)
+    {
+        var match = await _db.Matches
+            .AsNoTracking()
+            .Include(m => m.Season)
+            .Include(m => m.HomeTeam)
+            .Include(m => m.AwayTeam)
+            .Where(m => m.CompletionType == CompletionType.None || m.CompletionType == CompletionType.InProgress)
+            .Where(m => m.Season!.Status == SeasonStatus.Active)
+            .Where(m => !excludeIds.Contains(m.Id))
+            .OrderByDescending(m => m.CompletionType == CompletionType.InProgress)
+            .ThenBy(m => m.MatchDate == null)
+            .ThenBy(m => m.MatchDate)
+            .ThenBy(m => m.MatchNumber)
+            .ThenBy(m => m.Id)
+            .FirstOrDefaultAsync();
+        return match == null ? null : ToSummary(match);
+    }
+
     public async Task<IngestMatchContextDto?> GetContextAsync(int matchId)
     {
         var match = await _db.Matches
