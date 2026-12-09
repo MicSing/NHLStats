@@ -134,8 +134,13 @@ export default function FinancePage() {
                                             <td className="px-4 py-3 text-right text-text-muted border-l border-border">
                                                 {u.collected > 0 ? formatCurrency(u.collected) : '—'}
                                             </td>
-                                            <td className="px-4 py-3 text-right font-medium text-warning border-l border-border">
-                                                {formatCurrency(u.canBeCollected)}
+                                            <td
+                                                className={`px-4 py-3 text-right font-medium border-l border-border ${u.canBeCollected < 0 ? 'text-success' : 'text-warning'}`}
+                                                title={u.canBeCollected < 0 ? t('earnings.creditHint') : undefined}
+                                            >
+                                                {u.canBeCollected < 0
+                                                    ? t('earnings.credit', { amount: formatCurrency(-u.canBeCollected) })
+                                                    : formatCurrency(u.canBeCollected)}
                                             </td>
                                         </tr>
                                     ))

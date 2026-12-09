@@ -12,7 +12,7 @@ vi.mock('../services/bettingService', () => ({
     bettingService: {
         getUpcoming: () => Promise.resolve(matches),
         listActive: () => Promise.resolve([]),
-        getBalance: () => Promise.resolve({ availableBalance: 10, maxWinCap: 0, totalPositiveCash: 0, totalWonProfit: 0, totalPendingStake: 0 }),
+        getBalance: () => Promise.resolve({ availableBalance: 10, maxWinCap: 100, totalPositiveCash: 0, totalWonProfit: 0, totalPendingStake: 0 }),
         getMatchOdds: (id: number) => getMatchOdds(id),
         placeBet: (payload: unknown) => placeBet(payload),
     },

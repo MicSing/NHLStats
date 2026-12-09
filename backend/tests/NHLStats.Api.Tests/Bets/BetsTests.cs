@@ -116,6 +116,10 @@ public class BetsTests : ApiTestBase
         var pointResp = await client.PostAsJsonAsync($"/api/usermatches/{userMatchId}/points", new { pointReasonId = 9, count = 8 });
         pointResp.EnsureSuccessStatusCode();
 
+        // Minus points: something left to win, otherwise the max win cap rejects every ticket.
+        var minusResp = await client.PostAsJsonAsync($"/api/usermatches/{userMatchId}/points", new { pointReasonId = 1, count = 20 });
+        minusResp.EnsureSuccessStatusCode();
+
         return userId;
     }
 

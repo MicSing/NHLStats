@@ -112,12 +112,12 @@ export default function BettingPage() {
                                 <p className="text-text-muted text-[10px] sm:text-xs mb-0.5">{t('betting.availableBalance')}</p>
                                 <p className="font-bold text-success text-base sm:text-lg">{balance.availableBalance.toFixed(2)} €</p>
                             </div>
-                            {balance.maxWinCap > 0 && (
-                                <div className="card px-3 py-1.5 sm:px-4 sm:py-2 text-center flex-1 sm:flex-initial">
-                                    <p className="text-text-muted text-[10px] sm:text-xs mb-0.5">{t('betting.maxWinCap')}</p>
-                                    <p className="font-bold text-warning text-base sm:text-lg">{balance.maxWinCap.toFixed(2)} €</p>
-                                </div>
-                            )}
+                            <div className="card px-3 py-1.5 sm:px-4 sm:py-2 text-center flex-1 sm:flex-initial" title={t('betting.maxWinCapHint')}>
+                                <p className="text-text-muted text-[10px] sm:text-xs mb-0.5">{t('betting.maxWinCap')}</p>
+                                <p className={`font-bold text-base sm:text-lg ${balance.maxWinCap > 0 ? 'text-warning' : 'text-danger'}`}>
+                                    {balance.maxWinCap.toFixed(2)} €
+                                </p>
+                            </div>
                         </div>
                     )}
                 </div>

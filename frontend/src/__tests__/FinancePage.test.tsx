@@ -1,6 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from './testUtils'
 import FinancePage from '../pages/FinancePage'
+import { rest } from 'msw'
+import { server } from '../mocks/server'
 
 // MSW handlers already provide:
 //   GET /api/stats/financial-stats → { totalCollected:0.75, totalExpenses:80.0, canBeCollected:0, totalEarnings:0.75, expenses:[...], financesByUser:[{ userId:1, totalPluses:5, totalMinuses:3, collected:0.75, totalEarnings:0.75, canBeCollected:0, bettingBalance:0, stakes:0, betWins:0, betLosses:0, negativeCash:1.50 }] }
@@ -29,6 +31,27 @@ describe('FinancePage — earnings table', () => {
         expect(tfoot).toHaveTextContent('Total')
         expect(tfoot).toHaveTextContent('1.50 €')  // sum of negativeCash
         expect(tfoot).toHaveTextContent('80.00 €') // totalExpenses
+    })
+
+    test('shows a negative amount to collect as the user\'s credit', async () => {
+        server.use(
+            rest.get('*/api/stats/financial-stats', (_req, res, ctx) => res(ctx.json({
+                totalCollected: 79.05,
+                totalExpenses: 0,
+                canBeCollected: -1,
+                totalEarnings: 78.05,
+                expenses: [],
+                financesByUser: [
+                    { userId: 1, totalPluses: 5, totalMinuses: 3, collected: 79.05, totalEarnings: 78.05, canBeCollected: -1, bettingBalance: 14.95, stakes: 0, betWins: 0, betLosses: 0, negativeCash: 93 },
+                ],
+            }))),
+        )
+        renderWithProviders(<FinancePage />)
+        await waitFor(() => expect(screen.getByText('Player One')).toBeInTheDocument())
+
+        const row = screen.getByText('Player One').closest('tr')!
+        expect(row).toHaveTextContent('Credit 1.00 €')
+        expect(row).not.toHaveTextContent('-1.00 €')
     })
 
     test('handles users with no data gracefully', async () => {
