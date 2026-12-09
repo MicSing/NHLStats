@@ -146,6 +146,67 @@ public class IngestTests : ApiTestBase
         (await keyClient.GetAsync("/api/ingest/matches/999999/context")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    // ── next match ───────────────────────────────────────────────────────────
+
+    private static async Task<int> CreateMatchAsync(HttpClient admin, int seasonId, int homeTeamId, int awayTeamId)
+    {
+        var resp = await admin.PostAsJsonAsync($"/api/seasons/{seasonId}/matches", new { homeTeamId, awayTeamId });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+    }
+
+    /// <summary>Open matches created by other tests share the database: exclude them so only ours count.</summary>
+    private static async Task<string> OthersAsync(HttpClient keyClient, params int[] ours)
+    {
+        var open = await (await keyClient.GetAsync("/api/ingest/matches")).Content.ReadFromJsonAsync<JsonElement>();
+        return string.Join(",", open.EnumerateArray().Select(m => m.GetProperty("id").GetInt32()).Where(id => !ours.Contains(id)));
+    }
+
+    [Fact]
+    public async Task Next_match_is_the_open_match_with_the_lowest_number_and_skips_excluded_ones()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Next Match Season");
+        var second = await CreateMatchAsync(admin, s.SeasonId, 1, 3);
+        var (_, key) = await CreateApiKeyAsync(admin);
+        var keyClient = CreateKeyClient(key);
+        var others = await OthersAsync(keyClient, s.MatchId, second);
+
+        var resp = await keyClient.GetAsync($"/api/ingest/matches/next?exclude={others}");
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var next = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        next.GetProperty("id").GetInt32().Should().Be(s.MatchId);
+        next.GetProperty("homeTeamShortName").GetString().Should().Be("ANA");
+        next.GetProperty("awayTeamShortName").GetString().Should().Be("ARI");
+
+        var afterFirst = await (await keyClient.GetAsync($"/api/ingest/matches/next?exclude={others},{s.MatchId}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        afterFirst.GetProperty("id").GetInt32().Should().Be(second);
+
+        (await keyClient.GetAsync($"/api/ingest/matches/next?exclude={others},{s.MatchId},{second}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Next_match_prefers_a_match_already_in_progress()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Next InProgress Season");
+        var second = await CreateMatchAsync(admin, s.SeasonId, 1, 4);
+        (await admin.PutAsJsonAsync($"/api/seasons/{s.SeasonId}/matches/{second}", new
+        {
+            homeTeamId = 1, awayTeamId = 4, homeScore = 0, awayScore = 0, matchDate = (string?)null,
+            completionType = 4 // InProgress
+        })).EnsureSuccessStatusCode();
+        var (_, key) = await CreateApiKeyAsync(admin);
+        var keyClient = CreateKeyClient(key);
+        var others = await OthersAsync(keyClient, s.MatchId, second);
+
+        var next = await (await keyClient.GetAsync($"/api/ingest/matches/next?exclude={others}"))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        next.GetProperty("id").GetInt32().Should().Be(second);
+    }
+
     // ── submitting proposals ─────────────────────────────────────────────────
 
     [Fact]
