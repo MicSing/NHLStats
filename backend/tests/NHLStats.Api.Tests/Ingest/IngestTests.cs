@@ -287,6 +287,81 @@ public class IngestTests : ApiTestBase
         resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    // ── direct write (live mode) ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Apply_batch_writes_events_right_away_as_confirmed()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Apply Season");
+        var (_, key) = await CreateApiKeyAsync(admin);
+
+        var resp = await CreateKeyClient(key).PostAsJsonAsync($"/api/ingest/matches/{s.MatchId}/events", new
+        {
+            apply = true,
+            events = new object[]
+            {
+                new { clientEventId = "a1", eventType = "Goal", userId = s.UserId, rosterPlayerId = s.RosterPlayerId, period = 1, gameClock = "03:21", confidence = "High" },
+                new { clientEventId = "a2", eventType = "Goal", isOpponent = true, period = 1, gameClock = "07:00" },
+            }
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var results = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("results");
+        results.EnumerateArray().Should().OnlyContain(r => r.GetProperty("applied").GetBoolean());
+
+        var match = await GetMatchAsync(admin, s);
+        match.GetProperty("homeScore").GetInt32().Should().Be(1);
+        match.GetProperty("awayScore").GetInt32().Should().Be(1);
+
+        var events = await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>();
+        events.EnumerateArray().Should().Contain(e => e.GetProperty("gameClock").GetString() == "03:21");
+
+        var proposals = await (await admin.GetAsync($"/api/matches/{s.MatchId}/proposals")).Content.ReadFromJsonAsync<JsonElement>();
+        proposals.EnumerateArray().Should().OnlyContain(p => p.GetProperty("status").GetString() == "Confirmed");
+    }
+
+    [Fact]
+    public async Task Apply_resubmission_does_not_write_the_event_twice()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Apply Idempotent Season");
+        var (_, key) = await CreateApiKeyAsync(admin);
+        var keyClient = CreateKeyClient(key);
+        var body = new { apply = true, events = new object[] { new { clientEventId = "once", eventType = "Goal", isOpponent = true } } };
+
+        (await keyClient.PostAsJsonAsync($"/api/ingest/matches/{s.MatchId}/events", body)).EnsureSuccessStatusCode();
+        var again = (await (await keyClient.PostAsJsonAsync($"/api/ingest/matches/{s.MatchId}/events", body))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("results");
+
+        again[0].GetProperty("duplicate").GetBoolean().Should().BeTrue();
+        (await GetMatchAsync(admin, s)).GetProperty("awayScore").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Apply_that_cannot_be_written_stays_a_proposal_with_the_reason()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Apply Fail Season");
+        // A season user without an entry in this match: the goal can't be credited to them.
+        var userResp = await admin.PostAsJsonAsync("/api/users", new { name = "Apply Fail Late Player" });
+        var lateUserId = (await userResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        (await admin.PostAsJsonAsync($"/api/seasons/{s.SeasonId}/users/{lateUserId}", new { position = "LW" })).EnsureSuccessStatusCode();
+        var (_, key) = await CreateApiKeyAsync(admin);
+
+        var resp = await CreateKeyClient(key).PostAsJsonAsync($"/api/ingest/matches/{s.MatchId}/events", new
+        {
+            apply = true,
+            events = new object[] { new { clientEventId = "late", eventType = "Goal", userId = lateUserId, rosterPlayerId = s.RosterPlayerId } }
+        });
+        var result = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("results")[0];
+        result.GetProperty("proposalId").GetInt32().Should().BePositive();
+        result.GetProperty("applied").GetBoolean().Should().BeFalse();
+        result.GetProperty("applyError").GetString().Should().NotBeNullOrEmpty();
+
+        var proposals = await (await admin.GetAsync($"/api/matches/{s.MatchId}/proposals?status=Proposed")).Content.ReadFromJsonAsync<JsonElement>();
+        proposals.GetArrayLength().Should().Be(1);
+    }
+
     // ── review ───────────────────────────────────────────────────────────────
 
     [Fact]

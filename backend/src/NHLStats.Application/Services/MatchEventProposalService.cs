@@ -148,7 +148,7 @@ public class MatchEventProposalService : IMatchEventProposalService
     // ─── Submit ───────────────────────────────────────────────────────────────
 
     public async Task<(IReadOnlyList<IngestEventResultDto>? results, string? error)> SubmitAsync(
-        int matchId, int apiKeyId, IReadOnlyList<IngestEventDto> events)
+        int matchId, int apiKeyId, IReadOnlyList<IngestEventDto> events, bool apply = false)
     {
         if (events.Count == 0) return ([], null);
         if (events.Count > MaxBatchSize)
@@ -244,6 +244,17 @@ public class MatchEventProposalService : IMatchEventProposalService
             await _db.SaveChangesAsync();
             foreach (var (index, entity) in pending)
                 results[index] = results[index] with { ProposalId = entity.Id };
+
+            // Live mode: confirm each new proposal right away, through the same path an admin uses.
+            // A duplicate is not applied again: it was handled when it first arrived.
+            if (apply)
+            {
+                foreach (var (index, entity) in pending)
+                {
+                    var (_, applyError, _) = await ConfirmAsync(matchId, entity.Id, new ConfirmProposalDto());
+                    results[index] = results[index] with { Applied = applyError == null, ApplyError = applyError };
+                }
+            }
         }
 
         return (results, null);

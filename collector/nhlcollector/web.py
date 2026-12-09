@@ -8,7 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from .recorder import Recorder
+from .recorder import Recorder, event_from_answer
 from .session import CommandError
 from .vision import FrameWatcher
 
@@ -18,16 +18,49 @@ STATUS_LABELS = {"Proposed": "čaká na potvrdenie", "Confirmed": "potvrdené", 
 class WebApp:
     """Local page (127.0.0.1 only) that shows what the Collector sees and asks what happened."""
 
-    def __init__(self, recorder: Recorder, watcher: FrameWatcher):
-        self.recorder = recorder
+    def __init__(self, recorder: Recorder | None, watcher: FrameWatcher, runner=None):
+        self._recorder = recorder
         self.watcher = watcher
+        self.runner = runner  # MatchRunner: the match changes during the run
         self._status_checked = 0.0
         self._status_error: str | None = None
+
+    @property
+    def recorder(self) -> Recorder | None:
+        return self.runner.recorder if self.runner else self._recorder
+
+    def _active(self) -> Recorder:
+        r = self.recorder
+        if r is None:
+            raise CommandError("Zápas ešte nezačal (čakám, kým sa na obrazovke objaví ďalší zápas z NHLStats).")
+        return r
+
+    def _common(self) -> dict:
+        w = self.watcher
+        return {
+            "runner": self.runner.status() if self.runner else None,
+            "questions": [{"id": q.id, "kind": q.kind, "text": q.text, "createdAt": q.created_at,
+                           "suggestion": q.suggestion, "version": q.version}
+                          for q in w.questions.open()],
+            "ocr": {"available": w.ocr,
+                    "error": getattr(w.reader, "error", None) if w.reader else "vypnuté",
+                    "readings": w.readings},
+            "frame": {"at": w.latest_at, "error": w.error},
+            "detector": {"enabled": w.detector_enabled, "available": w.pillow,
+                         "diff": round(w.detector.last_diff, 1), "threshold": w.detector.threshold},
+            "regions": [r for r in w.regions.all() if r["name"] != "controlled" or w.controlled_box],
+        }
 
     # ─── state for the page ───────────────────────────────────────────────
 
     def state(self) -> dict:
         r = self.recorder
+        if r is None:  # waiting for the next match to show on the screen
+            bridge = self.runner.bridge if self.runner else None
+            return {**self._common(), "match": None, "period": "čakám na zápas", "users": [], "roster": [],
+                    "events": [],
+                    "obs": {"connected": bool(bridge and bridge.connected), "error": getattr(bridge, "error", None)},
+                    "server": {"flushError": None, "statusError": None}}
         if time.monotonic() - self._status_checked > 5:
             self._status_checked = time.monotonic()
             self._status_error = r.refresh_server_status()
@@ -39,67 +72,38 @@ class WebApp:
                 status, label = "error", f"odmietnuté pri odoslaní: {item['error']}"
             elif not item["sent"]:
                 status, label = "pending", "neodoslané, skúšam znova"
+            elif item.get("applied") and r.status_of(item["proposalId"]) in (None, "Confirmed"):
+                status, label = "confirmed", "zapísané"
             else:
                 server = r.status_of(item["proposalId"]) or "Proposed"
                 status, label = server.lower(), STATUS_LABELS.get(server, server)
+                if item.get("applyError") and server == "Proposed":
+                    label += f" (nezapísané: {item['applyError']})"
             events.append({
                 "id": e["clientEventId"], "type": e["eventType"], "opponent": e["isOpponent"],
                 "subtype": e.get("eventSubtype"), "goalType": e.get("goalType"),
                 "display": e.get("_display"), "period": e.get("period"), "clock": e.get("gameClock"),
-                "note": e.get("note"), "status": status, "statusLabel": label,
+                "note": e.get("note"), "status": status, "statusLabel": label, "confidence": e.get("confidence"),
                 "at": e.get("occurredAt"),
             })
 
         m = r.ctx["match"]
         return {
+            **self._common(),
             "match": {"id": m["id"], "number": m.get("matchNumber"), "home": m.get("homeTeamShortName"),
                       "away": m.get("awayTeamShortName"), "hostedIsHome": r.ctx.get("hostedIsHome")},
             "period": r.session.period_label,
             "users": r.ctx["users"],
             "roster": r.ctx["roster"],
             "events": events,
-            "questions": [{"id": q.id, "kind": q.kind, "text": q.text, "createdAt": q.created_at,
-                           "suggestion": q.suggestion, "version": q.version}
-                          for q in self.watcher.questions.open()],
-            "ocr": {"available": self.watcher.ocr,
-                    "error": getattr(self.watcher.reader, "error", None) if self.watcher.reader else "vypnuté",
-                    "readings": self.watcher.readings},
             "obs": {"connected": r.obs.connected, "error": r.obs.error},
-            "frame": {"at": self.watcher.latest_at, "error": self.watcher.error},
-            "detector": {"enabled": self.watcher.detector_enabled, "available": self.watcher.pillow,
-                         "diff": round(self.watcher.detector.last_diff, 1),
-                         "threshold": self.watcher.detector.threshold},
-            "regions": [r for r in self.watcher.regions.all()
-                        if r["name"] != "controlled" or self.watcher.controlled_box],
             "server": {"flushError": r.last_flush_error, "statusError": self._status_error},
         }
 
     # ─── actions ──────────────────────────────────────────────────────────
 
     def _event_from_answer(self, body: dict) -> dict:
-        kind = body.get("kind")
-        goal_type = body.get("goalType") or None
-        clock = body.get("clock") or None
-        s = self.recorder.session
-        user_id = body.get("userId")
-        roster_player_id = body.get("rosterPlayerId")
-        if kind == "goal":
-            return s.make("Goal", user_id=user_id, roster_player_id=roster_player_id, goal_type=goal_type, clock=clock,
-                          assists=[a for a in body.get("assists") or [] if a.get("userId")])
-        if kind == "fight":
-            return s.make("Fight", user_id=user_id, roster_player_id=roster_player_id,
-                          fight_outcome=body.get("fightOutcome"), clock=clock)
-        if kind == "opp_goal":
-            return s.make("Goal", is_opponent=True, goal_type=goal_type, clock=clock)
-        if kind == "penalty":
-            return s.make("Penalty", user_id=user_id, roster_player_id=roster_player_id, clock=clock)
-        if kind == "opp_penalty":
-            return s.make("Penalty", is_opponent=True, clock=clock)
-        if kind == "so_goal":
-            return s.make("ShootoutGoal", user_id=user_id, roster_player_id=roster_player_id, clock=clock)
-        if kind == "opp_so_goal":
-            return s.make("ShootoutGoal", is_opponent=True, clock=clock)
-        raise CommandError("Neznáma odpoveď.")
+        return event_from_answer(self._active().session, body)
 
     def answer(self, qid: int, body: dict) -> dict:
         q = self.watcher.questions.get(qid)
@@ -109,16 +113,16 @@ class WebApp:
             self.watcher.questions.resolve(qid, "dismissed", "nič")
             return {"ok": True}
         event = self._event_from_answer(body)
-        self.recorder.record_event(event, note=f"Odpoveď na otázku: {q.text}")
+        self._active().record_event(event, note=f"Odpoveď na otázku: {q.text}")
         self.watcher.questions.resolve(qid, "answered", event["eventType"])
         return {"ok": True}
 
     def quick(self, body: dict) -> dict:
-        self.recorder.record_event(self._event_from_answer(body))
+        self._active().record_event(self._event_from_answer(body))
         return {"ok": True}
 
     def command(self, line: str) -> dict:
-        event, display = self.recorder.record(line)
+        event, display = self._active().record(line)
         return {"ok": True, "recorded": event is not None, "display": display}
 
     def ask_now(self) -> dict:

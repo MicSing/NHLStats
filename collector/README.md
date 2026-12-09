@@ -1,10 +1,11 @@
 # NHLStats Collector
 
 Program na PC/Macu pri konzole, ktorý počas zápasu zapisuje udalosti do NHLStats cez API kľúč.
-Udalosti prídu do NHLStats ako **návrhy**. Skóre, body ani štatistiky sa nezmenia, kým ich admin nepotvrdí.
+V ostrom režime sa udalosti zapíšu do NHLStats hneď (opraviť ich vieš v detaile zápasu ako ručný zápis).
+S `--test` prídu iba ako **návrhy**: skóre, body ani štatistiky sa nezmenia, kým ich admin nepotvrdí.
 
-Zatiaľ udalosti zadávaš krátkymi príkazmi z klávesnice. Automatické rozpoznávanie z obrazu
-(pozri `AUTOMATION_PLAN.md`, Fáza 4) bude posielať rovnaké návrhy tým istým API.
+Udalosti rozpoznáva z obrazu (OCR scoreboardu a bannerov, pozri `AUTOMATION_PLAN.md`, Fáza 4)
+a dajú sa zadať aj krátkymi príkazmi z klávesnice.
 
 ```
 Xbox ──HDMI──► capture karta ──USB──► OBS (stream/záznam, Replay Buffer)
@@ -43,9 +44,43 @@ cp config.example.toml config.toml
 ## Spustenie
 
 ```bash
-nhlcollector                 # vyberieš otvorený zápas zo zoznamu
-nhlcollector --match 123     # konkrétny zápas
+nhlcollector                 # ostrý režim: udalosti sa zapisujú priamo do NHLStats
+nhlcollector --test          # testovací režim: udalosti idú iba ako návrhy na potvrdenie
 ```
+
+**Ktorý zápas.** Collector sa spýta NHLStats na ďalší zápas (`GET /api/ingest/matches/next`, najprv
+rozohraný, potom podľa dátumu a čísla zápasu) a čaká, kým sa objaví na obrazovke. Zo scoreboardu prečíta
+skratky tímov (oblasť *Tímy*) a porovná ich s domácimi a hosťami zápasu:
+
+- sedia → zápas sa začne a udalosti sa zapisujú do neho,
+- nesedia → **chyba** („na obrazovke je TOR – MTL, ale ďalší zápas v NHLStats je #12 ITC – WIZ“), nič sa nezapisuje a čaká ďalej,
+- po konci zápasu (FINAL) vypíše súhrn a čaká na ďalší zápas.
+
+Ak hra ukazuje iné skratky ako NHLStats, nastav ich v `config.toml` v časti `[teams]`.
+`--match 101,102,103` určí zápasy a ich poradie ručne (napr. na test nahrávky už odohraných zápasov);
+tímy sa overujú aj vtedy. `--no-verify` overovanie vypne.
+
+**Automatický zápis.** Keď appka vie, čo sa stalo (zmena skóre, banner gólu a asistencií, nájazd), zapíše
+to sama po `--auto-after` sekundách hry (predvolene 20 s; dovtedy môže tip na stránke opraviť a banner
+asistencií ho doplniť). Každá udalosť má istotu (High / Medium / Low): gól bez istého strelca sa zapíše
+bez hráča a doplníš ho v detaile zápasu. `--auto-after 0` automatický zápis vypne.
+
+## Test na nahrávke
+
+```bash
+nhlcollector --test --video zapasy.mp4 --match 101,102,103,104,105,106 --speed 0
+```
+
+- `--video` číta súbor cez **ffmpeg** (`brew install ffmpeg`, `apt install ffmpeg`, ffmpeg.org) namiesto OBS.
+- `--speed 1` reálny čas, `4` štyrikrát rýchlejšie, `0` tak rýchlo, ako stíha OCR. Logika (čakanie na
+  banner, 20 s do zápisu) beží v čase videa, takže rýchlosť výsledok nemení.
+- `--start 1:23:45` začne od daného času, `--step 1` = sekundy videa medzi analyzovanými snímkami.
+- Lokálna stránka ukazuje pozíciu vo videu a stav (čakám na zápas / chyba / hrá sa).
+
+Každý beh si uloží výstup do `collector-data/run-<dátum-čas>/`: `log.txt` (všetky hlásenia s časom vo videu),
+`readings.jsonl` (čo OCR prečítalo na každej snímke), `frames/` (snímka pri každej zmene skóre, tretiny,
+tímov a pri banneri, plus vzorka každé 2 minúty) a `summary.txt` (zapísané udalosti po zápasoch).
+Má pár MB: keď niečo nesedí, pošli tento priečinok a OCR sa doladí podľa neho.
 
 Hráčov zápasu (používateľov) treba mať v NHLStats pridaných do zápasu („Inicializovať používateľov“),
 inak sa gól používateľa nedá potvrdiť.
@@ -55,7 +90,7 @@ inak sa gól používateľa nedá potvrdiť.
 Po spustení otvor **http://localhost:8787** (iný port: `--port 9000`, vypnúť: `--port 0`). Stránka beží iba na tvojom počítači.
 
 - **Živý obraz z OBS** (asi 1 snímka za sekundu) s vyznačenými oblasťami, ktoré appka sleduje.
-- **Kalibrácia:** klikni na oblasť (*Skóre*, *Čas*, *Tretina*, *Banner*) a ťahaj myšou po obraze. Skóre označ tesne okolo čísel oboch tímov, bez času zápasu. Východzie oblasti sedia na scoreboard EA NHL vľavo hore (dva riadky tímov pod sebou, vpravo čas a pod ním tretina). Uloží sa do `collector-data/regions.json`.
+- **Kalibrácia:** klikni na oblasť (*Skóre*, *Čas*, *Tretina*, *Banner*, *Tímy*) a ťahaj myšou po obraze. Skóre označ tesne okolo čísel oboch tímov, bez času zápasu. Východzie oblasti sedia na scoreboard EA NHL vľavo hore (dva riadky tímov pod sebou, vpravo čas a pod ním tretina). Uloží sa do `collector-data/regions.json`.
 - **Zmena skóre:** pruh ukazuje, ako veľmi sa oblasť skóre líši od posledného stabilného stavu. Keď prekročí prah (červená čiara, dá sa zmeniť) aspoň na 2 snímky, appka sa opýta.
 - **Otázky:** karta so snímkou z toho momentu a tlačidlami *Náš gól / Gól súpera / Náš trest / Trest súpera*. Pri našej udalosti vyberieš používateľa a hráča (hráči na jeho pozícii sú prví), pri góle typ (bežný, presilovka, oslabenie) a voliteľne čas. *Nič sa nestalo* otázku zahodí. *Zapísať udalosť* otvorí otázku ručne.
 - **Zapísané udalosti** so stavom: *neodoslané*, *čaká na potvrdenie*, *potvrdené*, *zamietnuté* (stav sa ťahá z NHLStats každých 5 s).

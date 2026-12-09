@@ -7,15 +7,17 @@ import httpx
 from .api import ApiError, NhlStatsClient
 from .obs import ObsBridge
 from .outbox import Outbox
-from .session import MatchSession
+from .session import CommandError, MatchSession
 
 
 class Recorder:
     """Everything one match needs: parsing commands, OBS capture, the outbox and sending.
     Shared by the terminal and the local web page, so both record events the same way."""
 
-    def __init__(self, client: NhlStatsClient, ctx: dict, obs: ObsBridge, outbox: Outbox):
+    def __init__(self, client: NhlStatsClient, ctx: dict, obs: ObsBridge, outbox: Outbox, *, apply: bool = False):
         self.client = client
+        # Live mode writes events into NHLStats right away; --test (apply False) only proposes them.
+        self.apply = apply
         self.ctx = ctx
         self.match_id: int = ctx["match"]["id"]
         self.obs = obs
@@ -66,7 +68,7 @@ class Recorder:
         return event, display
 
     def flush(self) -> tuple[int, str | None]:
-        sent, error = self.outbox.flush(self.client, self.match_id)
+        sent, error = self.outbox.flush(self.client, self.match_id, apply=self.apply)
         self.last_flush_error = error
         return sent, error
 
@@ -81,3 +83,29 @@ class Recorder:
 
     def status_of(self, proposal_id: int | None) -> str | None:
         return self._server_status.get(proposal_id) if proposal_id else None
+
+
+def event_from_answer(s, body: dict) -> dict:
+    """An event from an answer to a question (the page's form, or the app's own suggestion)."""
+    kind = body.get("kind")
+    goal_type = body.get("goalType") or None
+    clock = body.get("clock") or None
+    user_id = body.get("userId")
+    roster_player_id = body.get("rosterPlayerId")
+    if kind == "goal":
+        return s.make("Goal", user_id=user_id, roster_player_id=roster_player_id, goal_type=goal_type, clock=clock,
+                      assists=[a for a in body.get("assists") or [] if a.get("userId")])
+    if kind == "fight":
+        return s.make("Fight", user_id=user_id, roster_player_id=roster_player_id,
+                      fight_outcome=body.get("fightOutcome"), clock=clock)
+    if kind == "opp_goal":
+        return s.make("Goal", is_opponent=True, goal_type=goal_type, clock=clock)
+    if kind == "penalty":
+        return s.make("Penalty", user_id=user_id, roster_player_id=roster_player_id, clock=clock)
+    if kind == "opp_penalty":
+        return s.make("Penalty", is_opponent=True, clock=clock)
+    if kind == "so_goal":
+        return s.make("ShootoutGoal", user_id=user_id, roster_player_id=roster_player_id, clock=clock)
+    if kind == "opp_so_goal":
+        return s.make("ShootoutGoal", is_opponent=True, clock=clock)
+    raise CommandError("Neznáma odpoveď.")
