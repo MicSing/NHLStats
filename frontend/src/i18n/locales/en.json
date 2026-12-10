@@ -300,6 +300,7 @@
         "shootoutTieError": "Shootout cannot end in a tie. Record a decisive shootout goal first.",
         "ourTeam": "Our Team",
         "opponent": "Opponent",
+        "assists": "Assists",
         "teamAiGoal": "+ Team Goal (AI)",
         "teamPenalty": "+ Team Penalty",
         "teamSoGoal": "+ SO Team Goal",

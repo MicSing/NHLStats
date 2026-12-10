@@ -39,6 +39,7 @@ public class NhlStatsDbContext : IdentityDbContext<ApplicationUser, AppRole, str
     public DbSet<PositionColor> PositionColors => Set<PositionColor>();
     public DbSet<MatchEventProposal> MatchEventProposals => Set<MatchEventProposal>();
     public DbSet<UserMatchAssist> UserMatchAssists => Set<UserMatchAssist>();
+    public DbSet<MatchAiAssist> MatchAiAssists => Set<MatchAiAssist>();
     public DbSet<UserMatchFight> UserMatchFights => Set<UserMatchFight>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -275,6 +276,17 @@ public class NhlStatsDbContext : IdentityDbContext<ApplicationUser, AppRole, str
             b.HasIndex(x => x.UserMatchGoalId);
             b.HasIndex(x => x.MatchEventId);
         });
+
+        // Computer-controlled teammates: their assists and goals (statistics only).
+        modelBuilder.Entity<MatchAiAssist>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasOne(x => x.Match).WithMany().HasForeignKey(x => x.MatchId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.RosterPlayer).WithMany().HasForeignKey(x => x.RosterPlayerId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.MatchEventId);
+        });
+        modelBuilder.Entity<MatchEvent>()
+            .HasOne(x => x.AiRosterPlayer).WithMany().HasForeignKey(x => x.AiRosterPlayerId).OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<UserMatchFight>(b =>
         {

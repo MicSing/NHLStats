@@ -108,8 +108,10 @@ nhlcollector --offline --video zaznam.mp4 --speed 0
   objaví „Nový hráč spod krúžku zelený: Roy“.
 - **Náš tím:** zistí sa z prvého gólu, ktorý dá hráč spod krúžku. V logu: „Zistené: náš tím COL (gól Roy
   spod krúžku zelený)“. Dovtedy sa za náš berú domáci.
-- Góly hráčov, ktorých krúžok nebol videný, sa zapíšu s menom z bannera a poznámkou „(bez krúžku)“. Aj pri
-  góloch súpera zostane meno strelca z bannera.
+- Hráč nášho tímu, ktorého krúžok nebol videný, je spoluhráč ovládaný počítačom (AI). Jeho gól alebo asistencia
+  sa zapíše s hráčom zo súpisky, ale bez používateľa, napr. „Mackenzie Blackwood (AI)“ – v NHLStats len ako
+  štatistika (žiadne body ani peniaze). Meno, ktoré nie je na súpiske, ostane len v zhrnutí s poznámkou
+  „(bez krúžku)“. Aj pri góloch súpera zostane meno strelca z bannera.
 
 Na konci každého zápasu je v `summary.txt` riadok *Zistené z videa*: náš tím a hráči pod každým krúžkom.
 Potom všetko skontroluj na videu (`nhlcollector label zaznam.mp4 --run collector-data/run-…`). Správne

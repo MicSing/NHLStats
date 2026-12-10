@@ -521,6 +521,118 @@ public class IngestTests : ApiTestBase
         stats.EnumerateArray().Single(x => x.GetProperty("userId").GetInt32() == user2).GetProperty("assists").GetInt32().Should().Be(0);
     }
 
+    private static async Task<int> AddAiRosterPlayerAsync(HttpClient admin, Setup s)
+    {
+        var resp = await admin.PostAsJsonAsync($"/api/seasons/{s.SeasonId}/roster", new { firstName = "Mackenzie", surname = "Blackwood", position = "G", teamId = 1 });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+    }
+
+    [Fact]
+    public async Task Assist_by_computer_controlled_player_is_kept_as_ai_assist_without_points()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "AI Assist Season");
+        var (user2, makar) = await AddSecondPlayerAsync(admin, s, "AI Assist Season Defender");
+        var blackwood = await AddAiRosterPlayerAsync(admin, s);
+        var (_, key) = await CreateApiKeyAsync(admin);
+
+        var results = await SubmitAsync(CreateKeyClient(key), s.MatchId, new
+        {
+            clientEventId = "goal-ai-assist", eventType = "Goal", userId = s.UserId, rosterPlayerId = s.RosterPlayerId,
+            assists = new object[] { new { rosterPlayerId = blackwood }, new { userId = user2, rosterPlayerId = makar } }
+        });
+        results[0].GetProperty("error").ValueKind.Should().Be(JsonValueKind.Null);
+        var proposalId = results[0].GetProperty("proposalId").GetInt32();
+
+        var proposals = await (await admin.GetAsync($"/api/matches/{s.MatchId}/proposals")).Content.ReadFromJsonAsync<JsonElement>();
+        var proposedAssists = proposals[0].GetProperty("assists");
+        proposedAssists.GetArrayLength().Should().Be(2);
+        proposedAssists[0].GetProperty("userId").ValueKind.Should().Be(JsonValueKind.Null);
+        proposedAssists[0].GetProperty("isAi").GetBoolean().Should().BeTrue();
+        proposedAssists[0].GetProperty("playerName").GetString().Should().Be("Mackenzie Blackwood");
+
+        var pointsBefore = await CountPointsAsync(admin, s);
+        (await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/proposals/{proposalId}/confirm", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await CountPointsAsync(admin, s)).Should().Be(pointsBefore, "AI assists are statistics only");
+
+        var events = await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>();
+        events[0].GetProperty("isAi").GetBoolean().Should().BeFalse();
+        var assists = events[0].GetProperty("assists");
+        assists.GetArrayLength().Should().Be(2);
+        assists[0].GetProperty("playerName").GetString().Should().Be("Mackenzie Blackwood");
+        assists[0].GetProperty("isAi").GetBoolean().Should().BeTrue();
+        assists[0].GetProperty("userName").ValueKind.Should().Be(JsonValueKind.Null);
+        assists[1].GetProperty("playerName").GetString().Should().Be("Cale Makar");
+        assists[1].GetProperty("isAi").GetBoolean().Should().BeFalse();
+        assists[1].GetProperty("userName").GetString().Should().Be("AI Assist Season Defender");
+
+        // No user is credited with the AI assist.
+        var stats = await (await admin.GetAsync($"/api/seasons/{s.SeasonId}/collector-stats")).Content.ReadFromJsonAsync<JsonElement>();
+        stats.EnumerateArray().Sum(x => x.GetProperty("assists").GetInt32()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Goal_by_computer_controlled_player_is_an_ai_goal_named_after_the_player()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "AI Goal Season");
+        var blackwood = await AddAiRosterPlayerAsync(admin, s);
+        var (_, key) = await CreateApiKeyAsync(admin);
+
+        var pointsBefore = await CountPointsAsync(admin, s);
+        var results = await SubmitAsync(CreateKeyClient(key), s.MatchId, new
+        {
+            clientEventId = "ai-goal", eventType = "Goal", rosterPlayerId = blackwood,
+            assists = new[] { new { rosterPlayerId = s.RosterPlayerId } }
+        });
+        var proposalId = results[0].GetProperty("proposalId").GetInt32();
+        (await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/proposals/{proposalId}/confirm", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var events = await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>();
+        events.GetArrayLength().Should().Be(1);
+        events[0].GetProperty("userMatchGoalId").ValueKind.Should().Be(JsonValueKind.Null);
+        events[0].GetProperty("isAi").GetBoolean().Should().BeTrue();
+        events[0].GetProperty("rosterPlayerId").GetInt32().Should().Be(blackwood);
+        events[0].GetProperty("playerName").GetString().Should().Be("Mackenzie Blackwood");
+        events[0].GetProperty("assists")[0].GetProperty("isAi").GetBoolean().Should().BeTrue();
+        (await GetMatchAsync(admin, s)).GetProperty("homeScore").GetInt32().Should().Be(1);
+        (await CountPointsAsync(admin, s)).Should().Be(pointsBefore, "AI goals give no points");
+
+        var stats = await (await admin.GetAsync($"/api/seasons/{s.SeasonId}/collector-stats")).Content.ReadFromJsonAsync<JsonElement>();
+        stats.EnumerateArray().Sum(x => x.GetProperty("goals").GetInt32()).Should().Be(0);
+
+        // Deleting the goal takes its AI assist and scorer with it.
+        (await admin.DeleteAsync($"/api/matches/{s.MatchId}/events/{events[0].GetProperty("id").GetInt32()}")).EnsureSuccessStatusCode();
+        (await GetMatchAsync(admin, s)).GetProperty("homeScore").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Team_goal_entered_without_a_player_is_an_ai_goal_and_opponent_goal_is_not()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "AI Team Goal Season");
+        (await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/events", new { eventType = "Goal", isOpponent = false })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/events", new { eventType = "Goal", isOpponent = true })).EnsureSuccessStatusCode();
+
+        var events = await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>();
+        events[0].GetProperty("isAi").GetBoolean().Should().BeTrue();
+        events[0].GetProperty("assists").GetArrayLength().Should().Be(0);
+        events[1].GetProperty("isAi").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Ai_assist_must_be_a_roster_player_of_the_season()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "AI Assist Validation Season");
+        var (_, key) = await CreateApiKeyAsync(admin);
+
+        var results = await SubmitAsync(CreateKeyClient(key), s.MatchId,
+            new { clientEventId = "bad-ai", eventType = "Goal", assists = new[] { new { rosterPlayerId = 999999 } } });
+        results[0].GetProperty("error").GetString().Should().Contain("999999");
+    }
+
     [Fact]
     public async Task Assists_on_opponent_goal_or_more_than_two_are_refused()
     {

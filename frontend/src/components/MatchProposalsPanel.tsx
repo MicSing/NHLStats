@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext'
 import type { ConfirmProposalDto, FightOutcome, MatchEventProposal } from '../types/collector'
 import type { UserMatch } from '../types/userMatch'
 import type { RosterPlayer } from '../types/roster'
+import { withAi } from '../utils/aiLabels'
 
 const POLL_INTERVAL_MS = 5000
 
@@ -172,7 +173,7 @@ export default function MatchProposalsPanel({ matchId, userMatches, roster, onCo
                             </div>
                             {p.assists?.length > 0 && (
                                 <div className="text-sm text-text-muted">
-                                    {t('collector.assists')}: {p.assists.map((a) => `${a.userName ?? ''} · ${a.playerName ?? ''}`).join(', ')}
+                                    {t('collector.assists')}: {p.assists.map((a) => (a.userId == null ? withAi(a.playerName, true) : `${a.userName ?? ''} · ${a.playerName ?? ''}`)).join(', ')}
                                 </div>
                             )}
                             {meta && <div className="text-xs text-text-muted">{meta}{p.note ? ` · ${p.note}` : ''}</div>}

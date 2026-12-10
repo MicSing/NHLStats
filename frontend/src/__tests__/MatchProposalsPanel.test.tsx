@@ -108,4 +108,13 @@ describe('MatchProposalsPanel – assists and fights', () => {
         await userEvent.click(within(fight).getByRole('button', { name: /confirm/i }))
         await waitFor(() => expect(postMock).toHaveBeenCalledWith('/api/matches/7/proposals/2/confirm', expect.objectContaining({ fightOutcome: 'Draw' })))
     })
+
+    test('shows an assist by a computer-controlled teammate as AI', async () => {
+        getMock.mockResolvedValueOnce([
+            proposal({ assists: [{ userId: null, userName: null, rosterPlayerId: 8, playerName: 'Mackenzie Blackwood', isAi: true }] }),
+        ]).mockResolvedValue([])
+        renderWithProviders(<MatchProposalsPanel matchId={7} userMatches={userMatches} roster={roster} onConfirmed={vi.fn()} />)
+
+        expect(await screen.findByText(/Assists: Mackenzie Blackwood \(AI\)/)).toBeInTheDocument()
+    })
 })

@@ -300,6 +300,7 @@
         "shootoutTieError": "Samostatné nájazdy nemôžu skončiť remízou. Najskôr zaznamenajte rozhodujúci nájazd.",
         "ourTeam": "Náš tím",
         "opponent": "Súper",
+        "assists": "Asistencie",
         "teamAiGoal": "+ Gól tímu (AI)",
         "teamPenalty": "+ Faul tímu",
         "teamSoGoal": "+ SO Gól tímu",

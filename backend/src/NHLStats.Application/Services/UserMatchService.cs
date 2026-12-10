@@ -271,6 +271,7 @@ public class UserMatchService : IUserMatchService
         // Collector statistics belong to the match's events too.
         _db.UserMatchAssists.RemoveRange(await _db.UserMatchAssists.Where(a => userMatchIds.Contains(a.UserMatchId)).ToListAsync());
         _db.UserMatchFights.RemoveRange(await _db.UserMatchFights.Where(f => userMatchIds.Contains(f.UserMatchId)).ToListAsync());
+        _db.MatchAiAssists.RemoveRange(await _db.MatchAiAssists.Where(a => a.MatchId == matchId).ToListAsync());
 
         await _db.SaveChangesAsync();
     }
@@ -664,6 +665,8 @@ public class UserMatchService : IUserMatchService
 
         // Assists on this goal go with it.
         _db.UserMatchAssists.RemoveRange(await _db.UserMatchAssists.Where(a => a.UserMatchGoalId == goalId).ToListAsync());
+        if (evt != null)
+            _db.MatchAiAssists.RemoveRange(await _db.MatchAiAssists.Where(a => a.MatchEventId == evt.Id).ToListAsync());
         _db.UserMatchGoals.Remove(goal);
         await _db.SaveChangesAsync();
         return true;

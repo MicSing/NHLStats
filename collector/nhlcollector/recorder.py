@@ -97,7 +97,8 @@ def event_from_answer(s, body: dict) -> dict:
     roster_player_id = body.get("rosterPlayerId")
     if kind == "goal":
         return s.make("Goal", user_id=user_id, roster_player_id=roster_player_id, goal_type=goal_type, clock=clock,
-                      assists=[a for a in body.get("assists") or [] if a.get("userId")])
+                      # An assist with a player but no user: a computer-controlled (AI) teammate.
+                      assists=[a for a in body.get("assists") or [] if a.get("rosterPlayerId")])
     if kind == "fight":
         return s.make("Fight", user_id=user_id, roster_player_id=roster_player_id,
                       fight_outcome=body.get("fightOutcome"), clock=clock)

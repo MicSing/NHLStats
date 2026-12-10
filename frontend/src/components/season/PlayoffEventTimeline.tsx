@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { Match, MatchEvent } from '../../types/match'
 import { teamLogoUrl } from '../../utils/teamLogoUrl'
+import { assistNames, withAi } from '../../utils/aiLabels'
 
 interface Props {
     events: MatchEvent[]
@@ -205,7 +206,7 @@ function EventCard({
         if (evt.isOpponent) {
             scorerTitle = evt.playerName || `${t('match.opponentGoal', 'Gól súpera')} (${teamName})`
         } else {
-            scorerTitle = evt.playerName || t('match.teamAiGoal', 'Tímový AI gól')
+            scorerTitle = evt.playerName ? withAi(evt.playerName, evt.isAi) : t('match.teamAiGoal', 'Tímový AI gól')
         }
     } else if (isPenalty) {
         if (evt.isOpponent) {
@@ -218,7 +219,9 @@ function EventCard({
     } else if (isShootoutGoal) {
         scorerTitle = evt.isOpponent
             ? `${t('match.opponentSoGoal', 'Nájazd')} (${teamName})`
-            : t('match.teamSoGoal', 'Nájazd tímu')
+            : evt.playerName
+              ? `${t('match.teamSoGoal', 'Nájazd tímu')} - ${withAi(evt.playerName, evt.isAi)}`
+              : t('match.teamSoGoal', 'Nájazd tímu')
     } else if (isPoint) {
         scorerTitle = evt.pointReasonName ?? t('userMatchCard.points', 'Body')
     }
@@ -285,6 +288,13 @@ function EventCard({
             {evt.userName && (
                 <div className="text-[10px] sm:text-[11px] text-text-muted truncate mt-1 flex items-center gap-1">
                     <span>{evt.userName}</span>
+                </div>
+            )}
+
+            {/* Assists, AI teammates marked "(AI)" (statistics only) */}
+            {isGoal && assistNames(evt.assists) && (
+                <div className="text-[10px] sm:text-[11px] text-text-muted truncate mt-0.5">
+                    {t('match.assists', 'Asistencie')}: {assistNames(evt.assists)}
                 </div>
             )}
         </div>
