@@ -24,15 +24,15 @@ Potrebuješ Python 3.11 alebo novší.
 cd collector
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e ".[vision]"      # vision = Pillow pre detekciu zmeny skóre
+pip install -e ".[ocr]"         # Pillow + pytesseract; Tesseract nainštaluj zvlášť (časť OCR)
 cp config.example.toml config.toml
 ```
 
 ## Nastavenie
 
-1. **API kľúč.** V NHLStats ako admin zavolaj `POST /api/admin/api-keys` s `{ "name": "Collector PC" }`
-   (obrazovka v UI príde v ďalšom kroku). Kľúč (`nhls_…`) sa ukáže **iba raz**. Vlož ho do `config.toml`
-   alebo do premennej prostredia `NHLSTATS_API_KEY`. Zrušíš ho cez `DELETE /api/admin/api-keys/{id}`.
+1. **API kľúč.** V NHLStats ako admin otvor *Admin → API kľúče* (`/admin/api-keys`) a vytvor kľúč
+   (napr. „Collector PC“). Kľúč (`nhls_…`) sa ukáže **iba raz**. Vlož ho do `config.toml` alebo do
+   premennej prostredia `NHLSTATS_API_KEY`. Tam ho aj zrušíš.
 2. **Adresa API** v `config.toml` (`[api].url`).
 3. **OBS (voliteľné).**
    - Xbox: *Settings → General → TV & display options → Video modes* → vypni *Allow HDCP*, inak capture karta ukáže čierny obraz.
