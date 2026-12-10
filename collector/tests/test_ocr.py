@@ -1,6 +1,5 @@
 from nhlcollector.gamestate import GameState
-from nhlcollector.ocr import (banner_outcome, find_players, parse_clock, parse_period, parse_score,
-                              user_for_player)
+from nhlcollector.ocr import (banner_outcome, find_players, parse_clock, parse_period, parse_score)
 
 ROSTER = [
     {"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"},
@@ -43,12 +42,6 @@ def test_find_players_in_reading_order_with_typos_and_diacritics():
     found = find_players("GOAL! RANTANEN (12) Assists: MAKAR, MACKINNQN", ROSTER)
     assert [p["rosterPlayerId"] for p in found] == [3, 2, 1]
     assert find_players("STUTZLE scores", ROSTER)[0]["rosterPlayerId"] == 4
-
-
-def test_user_for_player_by_position():
-    assert user_for_player(ROSTER[0], USERS)["userId"] == 10
-    assert user_for_player(ROSTER[1], USERS)["userId"] == 11      # D → LD user
-    assert user_for_player({"position": "LW"}, USERS) is None       # nobody plays LW
 
 
 def test_banner_outcome():

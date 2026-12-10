@@ -137,10 +137,16 @@ def frame_for(step, i):
     return jpeg(img)
 
 
-def watcher_with(script, tmp_path):
+# The rings seen before the script starts: Michal (10) skated with MacKinnon (1), Peter (11) with Makar (2).
+SEEN = {10: 1, 11: 2}
+
+
+def watcher_with(script, tmp_path, seen=SEEN):
     frames = iter([frame_for(step, i) for i, step in enumerate(script)])
     w = FrameWatcher(lambda: next(frames), RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader(script))
     w.context = CTX
+    names = {p["rosterPlayerId"]: f"{p['firstName']} {p['surname']}" for p in CTX["roster"]}
+    w.user_players = {uid: {"rosterPlayerId": pid, "label": names[pid], "at": 0.0} for uid, pid in (seen or {}).items()}
     changes = []
     w.on_game_change = lambda kind, value: changes.append((kind, value))
     return w, changes
@@ -281,6 +287,23 @@ def test_controlled_player_is_the_scorer_when_no_banner(tmp_path):
     q = w.questions.open()[0]
     assert q.suggestion["rosterPlayerId"] == 1 and q.suggestion["userId"] == 10
     assert "ovládaného" in q.text
+
+
+def test_without_a_ring_the_user_is_not_guessed_by_position(tmp_path):
+    # MacKinnon is a centre and Michal plays C, but users swap players: only the ring tells who it was.
+    script = [
+        {"period": "1st", "clock": "15:00", "score": "0 0"},
+        {"period": "1st", "clock": "14:59", "score": "0 0"},
+        {"period": "1st", "clock": "14:40", "score": None, "banner": "MACKINNON\nGOAL[1]"},
+        {"period": "1st", "clock": "14:40", "score": "1 0"},
+        {"period": "1st", "clock": "14:40", "score": "1 0"},
+    ]
+    w, _ = watcher_with(script, tmp_path, seen=None)
+    w.banner_detector.cooldown = 0
+    for _ in script:
+        w.tick()
+    s = w.questions.open()[0].suggestion
+    assert s["rosterPlayerId"] == 1 and s["userId"] is None and not s.get("userSure")
 
 
 def test_assist_named_twice_counts_once(tmp_path):
