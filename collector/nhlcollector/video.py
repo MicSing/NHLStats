@@ -69,10 +69,15 @@ class VideoSource:
         self.duration: float | None = None
         self.finished = False
         self.error: str | None = None
-        self._frames: queue.Queue[bytes | None] = queue.Queue(maxsize=4)  # small: ffmpeg waits for us
+        self._frames: queue.Queue[tuple[int, bytes | None]] = queue.Queue(maxsize=4)  # small: ffmpeg waits for us
         self._proc: subprocess.Popen | None = None
         self._index = 0
         self._wall_base = time.time() - start
+        self._gen = 0  # ffmpeg run: frames of an earlier run (before a seek) are dropped
+        self._lock = threading.Lock()
+        self._running = threading.Event()  # cleared = paused
+        self._running.set()
+        self.on_seek = None  # called after a jump in the video (the watcher forgets the game state)
 
     def open(self) -> bool:
         if not self.path.is_file():
@@ -82,6 +87,9 @@ class VideoSource:
             self.error = "ffmpeg nie je nainštalovaný (brew install ffmpeg, apt install ffmpeg, ffmpeg.org)"
             return False
         self.duration = probe_duration(self.path, self.ffmpeg)
+        return self._spawn()
+
+    def _spawn(self) -> bool:
         cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                "-ss", f"{self.start:.3f}", "-i", str(self.path),
                "-vf", f"fps=1/{self.step},scale={self.width}:{self.height}",
@@ -91,36 +99,79 @@ class VideoSource:
         except OSError as exc:
             self.error = str(exc)
             return False
-        threading.Thread(target=self._pump, daemon=True).start()
+        threading.Thread(target=self._pump, args=(self._proc, self._gen), daemon=True).start()
         return True
 
-    def _pump(self) -> None:
+    def _pump(self, proc: subprocess.Popen, gen: int) -> None:
         buffer = bytearray()
-        assert self._proc and self._proc.stdout
+        assert proc.stdout
         while True:
-            chunk = self._proc.stdout.read(1 << 16)
+            chunk = proc.stdout.read(1 << 16)
             if not chunk:
                 break
             buffer.extend(chunk)
             for jpeg in split_jpegs(buffer):
-                self._frames.put(jpeg)
-        self._proc.wait()
-        if self._proc.returncode not in (0, None):
-            err = (self._proc.stderr.read() if self._proc.stderr else b"").decode(errors="replace").strip()
-            self.error = err.splitlines()[-1] if err else f"ffmpeg skončil s kódom {self._proc.returncode}"
-        self._frames.put(None)
+                if gen != self._gen:
+                    return  # a seek started a new run
+                self._frames.put((gen, jpeg))
+        proc.wait()
+        if gen != self._gen:
+            return
+        if proc.returncode not in (0, None):
+            err = (proc.stderr.read() if proc.stderr else b"").decode(errors="replace").strip()
+            self.error = err.splitlines()[-1] if err else f"ffmpeg skončil s kódom {proc.returncode}"
+        self._frames.put((gen, None))
+
+    # ─── controls (the local page: pause, jump) ───────────────────────────
+
+    @property
+    def paused(self) -> bool:
+        return not self._running.is_set()
+
+    def pause(self) -> None:
+        self._running.clear()
+
+    def play(self) -> None:
+        self._running.set()
+
+    def seek(self, seconds: float) -> None:
+        """Jumps to `seconds` of the video. The watcher's clock keeps going forward (timers stay sane)."""
+        seconds = max(0.0, min(seconds, (self.duration or seconds + 1) - 0.5))
+        with self._lock:
+            clock = self.now()
+            self._gen += 1
+            if self._proc and self._proc.poll() is None:
+                self._proc.kill()
+            while True:  # drop frames of the old run
+                try:
+                    self._frames.get_nowait()
+                except queue.Empty:
+                    break
+            self.start, self._index, self.position, self.finished = seconds, 0, None, False
+            self._wall_base = clock - seconds
+            self._spawn()
+        if self.on_seek:
+            self.on_seek()
 
     def grab(self) -> bytes | None:
         """The next frame, or None at the end of the video (then `finished` is True)."""
-        if self.finished or self._proc is None:
-            return None
-        frame = self._frames.get()
-        if frame is None:
-            self.finished = True
-            return None
-        self.position = self.start + self._index * self.step
-        self._index += 1
-        return frame
+        while True:
+            self._running.wait()
+            if self.finished or self._proc is None:
+                return None
+            try:
+                gen, frame = self._frames.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            with self._lock:
+                if gen != self._gen:
+                    continue  # from before a seek
+                if frame is None:
+                    self.finished = True
+                    return None
+                self.position = self.start + self._index * self.step
+                self._index += 1
+                return frame
 
     def now(self) -> float:
         """The clock for the watcher: wall time when the run started, advanced by the video played."""

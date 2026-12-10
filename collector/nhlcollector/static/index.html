@@ -46,6 +46,14 @@
   .region.controlled span { background: #a371f7; top: auto; bottom: -22px; border-radius: 0 4px 4px 4px; }
   .region.flash { animation: flash .8s ease-out 2; }
   @keyframes flash { 50% { background: rgba(248,81,73,.45); border-color: var(--bad); } }
+  .ringlab { position: absolute; transform: translate(-50%, 0); pointer-events: none; white-space: nowrap;
+             font: 600 12px/1.2 system-ui, sans-serif; padding: 2px 7px; border-radius: 4px; color: #000;
+             border: 2px solid rgba(0,0,0,.6); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .ringlab small { font-weight: 400; opacity: .75; }
+  .stage.nolabels .ringlab { display: none; }
+  .player { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .player input[type=range] { flex: 1; min-width: 200px; padding: 0; }
+  .player .time { font-family: ui-monospace, monospace; font-size: 13px; min-width: 150px; text-align: center; }
   .drawing { position: absolute; border: 2px dashed #fff; pointer-events: none; }
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
   .meter { flex: 1; min-width: 160px; height: 8px; background: var(--panel-2); border-radius: 4px; position: relative; overflow: hidden; }
@@ -98,6 +106,21 @@
         <img id="frame" alt="Obraz z OBS">
         <div class="empty" id="empty">Čakám na obraz z OBS…</div>
         <div class="overlay" id="overlay"></div>
+      </div>
+      <div class="player" id="player" hidden>
+        <button id="pPlay" title="Medzerník">⏸ Pauza</button>
+        <button class="ghost" data-by="-60">−1 min</button>
+        <button class="ghost" data-by="-10">−10 s</button>
+        <input type="range" id="pSeek" min="0" max="1" step="1" value="0">
+        <button class="ghost" data-by="10">+10 s</button>
+        <button class="ghost" data-by="60">+1 min</button>
+        <span class="time" id="pTime">–</span>
+        <select id="pSpeed" title="Rýchlosť">
+          <option value="0.5">0,5×</option><option value="1">1×</option><option value="2">2×</option>
+          <option value="4">4×</option><option value="0">max</option>
+        </select>
+        <input id="pGoto" placeholder="skok na 1:23:45" style="width:130px">
+        <label class="muted"><input type="checkbox" id="pLabels" checked> štítky hráčov</label>
       </div>
       <div class="toolbar">
         <span class="muted">Zmena skóre</span>
@@ -240,6 +263,45 @@ function renderHeader(s) {
   srv.textContent = err ? 'server nedostupný' : 'server OK';
   srv.className = 'pill ' + (err ? 'bad' : 'ok');
   srv.title = err || '';
+}
+
+const COLORS = { red: '#ff5a5a', orange: '#ffa64d', yellow: '#ffe14d', green: '#5ee07a', cyan: '#5ee8f0',
+                 blue: '#6aa8ff', pink: '#ff8fd8' };
+const fmt = t => { if (t == null) return '–'; t = Math.floor(t); return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+const parseT = txt => txt.trim().split(':').reduce((a, p) => a * 60 + parseFloat(p || 0), 0);
+let seeking = false;
+
+function renderRings(s) {
+  const ov = $('#overlay');
+  ov.querySelectorAll('.ringlab').forEach(e => e.remove());
+  for (const r of s.rings || []) {
+    const d = document.createElement('div');
+    d.className = 'ringlab';
+    const [x, y, w] = r.box;
+    // The box is the name tag under the ring: the label covers it (it says what was read there).
+    Object.assign(d.style, { left: (x + w / 2) * 100 + '%', top: r.box[1] * 100 + '%',
+                             background: COLORS[r.color] || r.color });
+    const shown = r.player || r.read || '?';
+    const raw = r.read && r.player && r.read.toUpperCase() !== r.player.split(' ').pop().toUpperCase() ? ` <small>(čítam ${esc(r.read)})</small>` : '';
+    d.innerHTML = `${esc(r.colorName || r.color)}: ${esc(shown)}${raw}`;
+    ov.appendChild(d);
+  }
+}
+
+function renderPlayer(s) {
+  const p = s.player;
+  $('#player').hidden = !p;
+  if (!p) return;
+  $('#pPlay').textContent = p.paused ? '▶ Prehrať' : '⏸ Pauza';
+  if (p.duration) $('#pSeek').max = Math.floor(p.duration);
+  if (!seeking && p.position != null) $('#pSeek').value = Math.floor(p.position);
+  $('#pTime').textContent = `${fmt(p.position)} / ${fmt(p.duration)}`;
+  if (document.activeElement !== $('#pSpeed')) $('#pSpeed').value = String(p.speed);
+}
+
+async function player(body) {
+  try { const r = await api('/api/player', body); state.player = r.player; renderPlayer(state); setTimeout(refresh, 300); }
+  catch (e) { $('#frameErr').textContent = e.message; }
 }
 
 function renderStage(s) {
@@ -435,7 +497,7 @@ function renderLog(s) {
 async function refresh() {
   try {
     state = await api('/api/state');
-    renderHeader(state); renderStage(state); renderQuestions(state); renderReadings(state); renderLog(state);
+    renderHeader(state); renderStage(state); renderRings(state); renderPlayer(state); renderQuestions(state); renderReadings(state); renderLog(state);
     if (!state.questions.length) document.title = 'NHLStats Collector';
   } catch (e) {
     $('#server').textContent = 'Collector neodpovedá'; $('#server').className = 'pill bad';
@@ -482,8 +544,24 @@ $('#askNow').onclick = async () => { await api('/api/ask', {}); refresh(); };
 $('#detOn').onchange = e => api('/api/detector', { enabled: e.target.checked });
 $('#thr').onchange = e => { const v = parseFloat(e.target.value); if (v > 0) api('/api/detector', { enabled: $('#detOn').checked, threshold: v }); };
 
+$('#pPlay').onclick = () => player({ action: state?.player?.paused ? 'play' : 'pause' });
+document.querySelectorAll('[data-by]').forEach(b => b.onclick = () => player({ action: 'seek', by: parseFloat(b.dataset.by) }));
+$('#pSeek').oninput = () => { seeking = true; $('#pTime').textContent = `${fmt(+$('#pSeek').value)} / ${fmt(state?.player?.duration)}`; };
+$('#pSeek').onchange = () => { seeking = false; player({ action: 'seek', to: +$('#pSeek').value }); };
+$('#pSpeed').onchange = e => player({ action: 'speed', speed: parseFloat(e.target.value) });
+$('#pGoto').onkeydown = e => { if (e.key === 'Enter') { player({ action: 'seek', to: parseT(e.target.value) }); e.target.value = ''; } };
+$('#pLabels').onchange = e => { $('#stage').classList.toggle('nolabels', !e.target.checked); localStorage.labels = e.target.checked ? '1' : '0'; };
+if (localStorage.labels === '0') { $('#pLabels').checked = false; $('#stage').classList.add('nolabels'); }
+document.addEventListener('keydown', e => {
+  if (!state?.player || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); $('#pPlay').click(); }
+  else if (e.key === 'ArrowLeft') player({ action: 'seek', by: e.shiftKey ? -60 : -10 });
+  else if (e.key === 'ArrowRight') player({ action: 'seek', by: e.shiftKey ? 60 : 10 });
+  else if (e.key === 'l' || e.key === 'L') $('#pLabels').click();
+});
+
 refresh();
-setInterval(refresh, 1000);
+setInterval(refresh, 500);
 </script>
 </body>
 </html>

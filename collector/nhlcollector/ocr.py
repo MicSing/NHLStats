@@ -209,12 +209,17 @@ class TesseractReader:
         rows = []
         for row in (crop.crop((0, 0, crop.width, half)), crop.crop((0, half, crop.width, crop.height))):
             votes: Counter[str] = Counter()
-            for scale in (4, 3, 2):
+            variants = [tight(clean_crop(row, scale=scale)) for scale in (4, 3, 2)]
+            # Hazy video: the white letters are only light grey and the orange or red row is light too in
+            # grey. The darkest channel of each pixel keeps them apart (white stays high, colours drop).
+            variants += [white_text(row, scale) for scale in (3, 2)]
+            for img in variants:
                 text = self._tess.image_to_string(
-                    tight(clean_crop(row, scale=scale)),
-                    config="--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ").strip()
+                    img, config="--psm 7 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ").strip()
                 if 2 <= len(text) <= 4 and text.isalpha():
                     votes[text] += 1
+                    if votes[text] >= 2 and len(text) >= 3:
+                        break  # two reads agree: enough (each read costs time)
             if not votes:
                 return None
             best = max(votes.items(), key=lambda kv: (kv[1], len(kv[0])))[0]  # a tie goes to the longer read
@@ -291,6 +296,17 @@ def clean_crop(crop, scale: int = 3):
         if bw.getpixel(xy) == 0:
             ImageDraw.floodfill(bw, xy, 255)
     return ImageOps.expand(bw, border=15, fill=255)
+
+
+def white_text(crop, scale: int = 3):
+    """White letters on a coloured background as black on white: the darkest channel, split by Otsu."""
+    from PIL import Image, ImageChops, ImageOps
+
+    r, g, b = crop.convert("RGB").split()
+    low = ImageChops.darker(ImageChops.darker(r, g), b)
+    low = low.resize((max(low.width * scale, 1), max(low.height * scale, 1)), Image.LANCZOS)
+    t = _otsu(low)
+    return tight(ImageOps.expand(low.point(lambda p: 0 if p > t else 255), border=15, fill=255))
 
 
 def tight(clean, border: int = 10):

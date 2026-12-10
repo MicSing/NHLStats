@@ -80,3 +80,12 @@ def test_real_rings_on_the_ice_not_in_the_crowd():
         assert abs(box[0] + box[2] / 2 - x) < 0.04 and abs(box[1] - y) < 0.04
     for box in spots.values():
         assert 0.15 < box[1] < 0.9  # nothing from the crowd at the top
+
+
+@real
+def test_real_team_abbreviations_on_coloured_rows():
+    # White letters on orange (ANA) and burgundy (COL), washed out: read from the darkest channel.
+    for name in ("ea2_rings.webp", "ea2_scoreboard.webp"):
+        img = frame(name)
+        regions, _ = calibrate(img, reader)
+        assert reader.read(img, regions["teams"], "teams") == "ANA COL"

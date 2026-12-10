@@ -281,6 +281,9 @@ class FrameWatcher:
         self.user_players: dict[int, dict] = {}  # userId → {"rosterPlayerId", "label", "at"}
         self._tag_candidates: dict[int, tuple] = {}
         self._tag_votes: dict[int, list] = {}  # userId → the last name tag readings under the ring
+        self.ring_labels: dict[int, dict] = {}  # userId → where the ring is now and what was read (the page)
+        self._after_seek = False
+        self.ring_frames = 0  # also read the rings on every n-th frame between analysed ones (0 = no)
         self._last_goal_side = True
         self.ring_history: dict[int, list[str]] = {}  # userId → players read under the ring this match
         self.side_note: str | None = None  # how our team was decided (offline, from the video)
@@ -347,6 +350,21 @@ class FrameWatcher:
         if context is not None:
             self.context = context
 
+    def forget_game(self) -> None:
+        """After a jump in the video: the scoreboard is read afresh (no goals from the jump), rings stay known."""
+        from .gamestate import GameState
+
+        self.game = GameState()
+        self.detector.baseline = None
+        self.banner_detector.baseline = None
+        self.fight_detector.baseline = None
+        self.banners, self.parsed_banners = [], []
+        self._banner_reread_at = None
+        self._score_question = None
+        self.fights.current = None
+        self.ring_labels = {}
+        self._after_seek = True
+
     def tick(self) -> None:
         try:
             frame = self._grab()
@@ -365,6 +383,16 @@ class FrameWatcher:
             self._track_fight_rings(frame)
         self._grabs += 1
         if (self._grabs - 1) % max(self.analyze_every, 1):
+            # Between the analysed frames: only the rings and their names (they need many looks).
+            if self.ring_frames and not self.waiting and self.user_colors and self.ocr and self.pillow \
+                    and (self._grabs - 1) % self.ring_frames == 0:
+                from PIL import Image
+                try:
+                    image = Image.open(io.BytesIO(frame))
+                    image.load()
+                except Exception:  # noqa: BLE001
+                    return
+                self._track_colors(image, self.now())
             return
         if not (self.pillow and self.detector_enabled):
             return
@@ -405,7 +433,9 @@ class FrameWatcher:
         raw_clock = r.read(image, self.regions.get("clock"), "clock")
         raw_teams = self._read_teams(image)
         self._ticks += 1
-        self._check_calibration(image, bool(parse_clock(raw_clock) and parse_teams(raw_teams)))
+        teams = parse_teams(raw_teams)
+        # 'ANA OL': a letter cut off means the regions sit a little off: that is a miss too.
+        self._check_calibration(image, bool(parse_clock(raw_clock) and teams and min(map(len, teams)) >= 3))
         period = parse_period(raw_period)
         self.readings = {"period": raw_period, "clock": raw_clock, "teams": raw_teams,
                          "state": {"period": period, "clock": parse_clock(raw_clock), "score": None}}
@@ -451,6 +481,10 @@ class FrameWatcher:
         # A banner covering the scoreboard (goal, assists, penalty) shows the time *elapsed* in the period,
         # the scoreboard the time left; the clock is stopped then anyway, so it is read only with the score.
         changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock) if score else None, score)
+        if self._after_seek:
+            changes = []  # the first readings after a jump are where we landed, not a new period or goal
+            if self.game.period and self.game.score is not None:
+                self._after_seek = False
         self.readings = {
             "period": raw_period, "clock": raw_clock, "score": raw_score, "controlled": raw_controlled,
             "teams": raw_teams or self.readings.get("teams"),
@@ -623,9 +657,15 @@ class FrameWatcher:
             except ValueError:
                 continue
         spots = find_rings(image, {str(uid): band for uid, band in bands.items()})
+        self.ring_labels = {}
         for key, (x, y, w, h) in spots.items():
             uid = int(key)
             name = tag_name(self.reader.read(image, Region(f"tag:{self.user_colors[uid]}", "", x, y, w, h), "tag"))
+            mem = self.user_players.get(uid)
+            # For the page: a label at each ring with its colour, what was read now and the player it counts as.
+            self.ring_labels[uid] = {"color": self.user_colors[uid], "colorName": self._color_sk(uid),
+                                     "box": [round(v, 4) for v in (x, y, w, h)], "read": name,
+                                     "player": mem["label"] if mem else None}
             if not name:
                 continue
             player = find_controlled({"surname": name.upper(), "initial": ""}, self.context.get("roster", []))
@@ -654,6 +694,7 @@ class FrameWatcher:
             if player_label(player) not in seen:
                 seen.append(player_label(player))
             self.user_players[uid] = {"rosterPlayerId": pid, "label": player_label(player), "at": now}
+            self.ring_labels[uid]["player"] = player_label(player)
             for other, mem in list(self.user_players.items()):
                 if other != uid and mem["rosterPlayerId"] == pid:
                     del self.user_players[other]  # a player is skated by one user at a time

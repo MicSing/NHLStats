@@ -144,6 +144,20 @@ inak sa gól používateľa nedá potvrdiť.
 
 ## Lokálna stránka: čo appka vidí
 
+**Prehrávanie záznamu (`--video`).** Pod obrazom je prehrávač:
+- **Pauza / Prehrať** (aj medzerník). Pri pauze appka stojí, takže máš čas zareagovať na otázky.
+- **±10 s, ±1 min** (aj šípky vľavo a vpravo, so Shiftom po minúte), posuvník a pole *skok na 1:23:45*.
+  Po skoku sa scoreboard prečíta nanovo, takže skok sám nevytvorí gól ani periódu.
+- **Rýchlosť** 0,5× až 4× alebo max.
+- **Štítky hráčov** (aj kláves L): pri každom krúžku farba a meno hráča, ktorý sa pod ním počíta,
+  napr. *červený: Roy*. Ak sa práve prečítalo niečo iné, je to v zátvorke (*čítam ROV*). *?* znamená,
+  že meno sa ešte nepodarilo prečítať. Štítky sa dajú vypnúť.
+
+Krúžky a mená sa čítajú 2,5× za sekundu videa (`--ring-fps`), scoreboard raz za sekundu (`--step`).
+Meno sa hráčovi priradí, keď je rovnaké aspoň v 3 z posledných 7 čítaní. Krúžky sa hľadajú podľa
+zeleného pásu výdrže pod každým z nich. Farby: modrá, červená, žltá (môže vyzerať ako oranžová),
+zelená a tyrkysová.
+
 Po spustení otvor **http://localhost:8787** (iný port: `--port 9000`, vypnúť: `--port 0`). Stránka beží iba na tvojom počítači.
 
 - **Živý obraz z OBS** (asi 1 snímka za sekundu) s vyznačenými oblasťami, ktoré appka sleduje.
