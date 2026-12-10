@@ -96,6 +96,13 @@ def find_players(text: str | None, roster: list[dict]) -> list[dict]:
         if i < 0 and len(surname) >= 6:
             # tolerate one wrong letter in long names: compare on a sliding window
             i = _fuzzy_find(t, surname)
+        if i < 0 and len(surname) >= 6:
+            # the banner cut the name short ('LEHKONE', 'BLANKENBUF'): 5+ letters of its start, one may be wrong
+            for m in re.finditer(r"[A-Z']{5,}", t):
+                w = m.group(0)
+                if len(w) < len(surname) and sum(a != b for a, b in zip(w, surname)) <= (len(w) >= 7):
+                    i = m.start()
+                    break
         if i >= 0:
             hits.append((i, p))
     hits.sort(key=lambda h: h[0])
@@ -146,6 +153,16 @@ class TesseractReader:
                 return self._tess.image_to_string(clean_crop(crop), config="--psm 6").strip()
             if mode == "banner":
                 return self._banner(crop)
+            if mode == "card":  # the whole frame, sparse: words read with some confidence, in reading order
+                from PIL import ImageOps
+
+                d = self._tess.image_to_data(ImageOps.grayscale(crop), config="--psm 11",
+                                             output_type=self._tess.Output.DICT)
+                words = [d["text"][i].strip() for i in range(len(d["text"]))
+                         if d["text"][i].strip() and float(d["conf"][i]) > 40]
+                return " ".join(words)
+            if mode == "panel":  # the line panel bottom left: grey letters on dark glass, several lines
+                return self._tess.image_to_string(clean_crop(crop, scale=2), config="--psm 6").strip()
             if mode == "strip":  # 'POWER PLAY 2:00' next to the scoreboard; reads best cleaned at 3x
                 return self._tess.image_to_string(tight(clean_crop(crop, scale=3)), config="--psm 7").strip()
             if mode == "tag":  # small name tag under a player's ring
@@ -258,6 +275,51 @@ class TesseractReader:
         return votes.most_common(1)[0][0] if votes else ""
 
 
+class ParallelReader:
+    """
+    Runs several Tesseract reads of one frame at once. Each read is its own Tesseract process, so threads
+    really run in parallel on separate cores; the watcher still handles frames one after another, in order.
+    `prefetch` starts the reads a frame will need; `read` returns a prefetched result (waiting for it if
+    needed) or reads right away. With threads=1 it is just the wrapped reader.
+    """
+
+    def __init__(self, reader, threads: int = 4):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.reader = reader
+        self._pool = ThreadPoolExecutor(threads, thread_name_prefix="ocr") if threads > 1 else None
+        self._image = None
+        self._futures: dict = {}
+
+    def __getattr__(self, name):  # available, error, … of the wrapped reader
+        return getattr(self.reader, name)
+
+    @staticmethod
+    def _key(region, mode) -> tuple:
+        return (round(region.x, 5), round(region.y, 5), round(region.w, 5), round(region.h, 5), mode)
+
+    def prefetch(self, image, items) -> None:
+        if self._pool is None or not getattr(self.reader, "available", False):
+            return
+        if image is not self._image:
+            self._image, self._futures = image, {}  # a new frame: what wasn't used of the last one is dropped
+        for region, mode in items:
+            key = self._key(region, mode)
+            if key not in self._futures:
+                self._futures[key] = self._pool.submit(self.reader.read, image, region, mode)
+
+    def read(self, image, region, mode):
+        if self._pool is not None and image is self._image:
+            future = self._futures.pop(self._key(region, mode), None)
+            if future is not None:
+                return future.result()
+        return self.reader.read(image, region, mode)
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+
+
 def _otsu(gray) -> int:
     """Threshold that best separates the two colours of a crop (text and background)."""
     hist = gray.histogram()
@@ -286,7 +348,7 @@ def clean_crop(crop, scale: int = 3):
     rarer colour (the text) black, and wipe everything touching the edge of the crop (separator
     lines, logos, half-visible neighbouring text).
     """
-    from PIL import Image, ImageDraw, ImageOps
+    from PIL import Image, ImageOps
 
     gray = ImageOps.grayscale(crop)
     gray = gray.resize((max(gray.width * scale, 1), max(gray.height * scale, 1)), Image.LANCZOS)
@@ -295,12 +357,36 @@ def clean_crop(crop, scale: int = 3):
     pixels = bw.tobytes()
     if pixels.count(0) > len(pixels) / 2:
         bw = ImageOps.invert(bw)
+    return ImageOps.expand(_wipe_edges(bw), border=15, fill=255)
+
+
+def _wipe_edges(bw):
+    """Turns white every black blob that touches the edge of a black-and-white image (one pass over it)."""
+    from PIL import Image
+
     w, h = bw.size
-    edge = [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]
-    for xy in edge:
-        if bw.getpixel(xy) == 0:
-            ImageDraw.floodfill(bw, xy, 255)
-    return ImageOps.expand(bw, border=15, fill=255)
+    data = bytearray(bw.tobytes())
+    stack = [i for i in range(w) if not data[i]] + [i for i in range((h - 1) * w, h * w) if not data[i]] \
+        + [y * w for y in range(h) if not data[y * w]] + [y * w + w - 1 for y in range(h) if not data[y * w + w - 1]]
+    for i in stack:
+        data[i] = 255
+    size = len(data)
+    while stack:
+        j = stack.pop()
+        x = j % w
+        if x and not data[j - 1]:
+            data[j - 1] = 255
+            stack.append(j - 1)
+        if x < w - 1 and not data[j + 1]:
+            data[j + 1] = 255
+            stack.append(j + 1)
+        if j >= w and not data[j - w]:
+            data[j - w] = 255
+            stack.append(j - w)
+        if j + w < size and not data[j + w]:
+            data[j + w] = 255
+            stack.append(j + w)
+    return Image.frombytes("L", (w, h), bytes(data))
 
 
 def white_text(crop, scale: int = 3):
@@ -343,7 +429,7 @@ def parse_banner(text: str | None) -> dict | None:
     kind, keyword_line = None, None
     for i, ln in enumerate(lines):
         if _UNASSISTED.search(ln):
-            return {"type": "assists", "names": []}
+            return {"type": "assists", "names": [], "unassisted": True}
         if _GOAL_LINE.search(fold(ln)) or _GOAL_LINE.search(ln):
             kind, keyword_line = "goal", i  # 'GOAL X Assist: Y' on one line is a goal banner
         elif _ASSIST_LINE.search(ln):
@@ -459,6 +545,28 @@ def resolve_aliases(raw: dict, users: list[dict], roster: list[dict]) -> tuple[l
                         "rosterPlayerId": player["rosterPlayerId"] if player else None,
                         "label": user["name"] if user else alias})
     return entries, warnings
+
+
+_PANEL_LINE = re.compile(r"^\W*(LW|RW|LD|RD|C)\b[\s.]*([^\s.,]{1,2})\s*[.,]\s*([A-Z][A-Z'’\-]{2,})")
+_INITIAL_FIX = {"8": "B", "0": "O", "1": "I", "5": "S", "6": "G"}
+
+
+def parse_panel(text: str | None) -> dict[str, tuple[str, str]]:
+    """
+    The line-change panel EA NHL shows bottom left at a faceoff ('COL / LW B. NELSON / C N. KADRI /
+    RW V. NICHUSHKIN / FWD 2') → {position: (initial, surname)}. Positions that don't read are left out,
+    so a complete line has all three forwards (or both defencemen).
+    """
+    out: dict[str, tuple[str, str]] = {}
+    for line in fold(text or "").upper().splitlines():
+        m = _PANEL_LINE.match(line.strip())
+        if not m:
+            continue
+        pos, initial, surname = m.groups()
+        initial = _INITIAL_FIX.get(initial[-1], initial[-1])  # 'WN.KADRI': a mark read before the initial
+        if len(initial) == 1 and initial.isalpha() and pos not in out:
+            out[pos] = (initial, surname.replace("’", "'").strip("'-"))
+    return out
 
 
 _STRIP_TIME = re.compile(r"(\d)\s*[:.;]\s*(\d{2})")

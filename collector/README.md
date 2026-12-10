@@ -154,6 +154,10 @@ inak sa gól používateľa nedá potvrdiť.
   že meno sa ešte nepodarilo prečítať. Štítky sa dajú vypnúť.
 
 Krúžky a mená sa čítajú 2,5× za sekundu videa (`--ring-fps`), scoreboard raz za sekundu (`--step`).
+Čítania jednej snímky (tretina, čas, skóre, pásy presilovky, mená pod krúžkami) bežia naraz na viacerých
+jadrách: `--ocr-threads 4` (predvolene). Každý Tesseract používa jedno jadro; pri streamovaní nechaj aspoň
+polovicu jadier pre OBS (v OBS *Zobraziť → Štatistiky* majú „preskočené“ a „oneskorené“ snímky ostať na nule).
+Z OBS sa berie obraz v plnom 1080p (`[obs] grab_width/grab_height`): mená pod krúžkami sú malé.
 Meno sa hráčovi priradí, keď je rovnaké aspoň v 3 z posledných 7 čítaní. Krúžky sa hľadajú podľa
 zeleného pásu výdrže pod každým z nich. Farby: modrá, červená, žltá (môže vyzerať ako oranžová),
 zelená a tyrkysová.
@@ -194,6 +198,12 @@ objaví „Oblasti scoreboardu som nastavil automaticky (posun …)“ a oblasti
   a v logu je upozornenie.
 - **Pauza a prestávka** („PAUSE COL 3 - VAN 1 / 1ST INTERMISSION“) sú kontrolný bod: tretina a skóre sa
   podľa nich opravia, gól, ktorý scoreboard nezachytil, sa doplní. V logu: „Kontrola podľa prestávky…“.
+- **Formácia pri buly** (panel vľavo dole „LW B. NELSON / C N. KADRI / RW V. NICHUSHKIN“): hráči idú pod
+  krúžky podľa farby postu – LW modrý, C žltý, RW červený, LD zelený, RD tyrkysový. Iba celá formácia
+  (traja útočníci alebo dvaja obrancovia, všetci zo súpisky); oslabenie s dvomi útočníkmi sa nepoužije.
+- **Strelec** z bannera gólu; keď ho banner nestihne, z karty „GOAL N. KADRI C#91“ nad hráčom (hľadá sa
+  v celom obraze 12 s po veľkom nápise GOAL). Banner asistencií sa po góle číta zo všetkých snímok.
+- Zápas sa začína 1. tretinou hneď, ako ho Collector spozná (púšťa sa od začiatku zápasu).
 - **Tresty** podľa pásu vedľa scoreboardu: „POWER PLAY 2:00“ pri riadku tímu = trest druhého tímu (2, 4
   alebo 5 min podľa času). Kto ho dostal, doplní banner trestu, ak sa ukáže.
 - Keď sa zmení skóre, appka vie, ktorý tím skóroval. Pri našom góle predvyplní strelca a asistencie z bannerov (gól a potom asistencie) a čas z okamihu, keď sa banner ukázal.

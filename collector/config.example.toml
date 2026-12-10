@@ -16,6 +16,9 @@ password = ""
 screenshots = true
 # Also save the Replay Buffer (OBS → Settings → Output → Replay Buffer must be enabled and running).
 replay_buffer = true
+# Frames read from OBS: keep the full 1080p (names under the rings are small); lower only on a weak PC.
+grab_width = 1920
+grab_height = 1080
 
 [storage]
 # Where screenshots and the outbox (unsent events) are kept.

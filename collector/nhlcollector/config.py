@@ -20,6 +20,10 @@ class ObsConfig:
     password: str = ""
     screenshots: bool = True
     replay_buffer: bool = True
+    # Size of the frames taken from OBS for reading. The name tags under the rings and the goal card need
+    # the full 1080p picture; half of it (960) saves OBS a little work but reads much worse.
+    grab_width: int = 1920
+    grab_height: int = 1080
 
 
 @dataclass

@@ -258,3 +258,10 @@ def test_a_fight_without_a_winner_is_kept_in_events_jsonl_at_the_match_end(tmp_p
     fight = next(r for r in rows if r["type"] == "Fight")
     assert fight["fightOutcome"] is None and fight["who"] == "Michal (žltý, Nathan MacKinnon)"
     assert any("Bitka bez výsledku" in s for s in said)
+
+
+def test_first_period_starts_when_the_match_is_recognised(tmp_path):
+    # The period label never reads: the match recognised from the start is in the 1st period.
+    script = [{"teams": "ITC WIZ", "clock": "20:00", "score": "0 0"}] * 6
+    _, client, _ = run(script, tmp_path)
+    assert any(e["eventType"] == "PeriodChange" and e["eventSubtype"] == "P1" for _, e, _ in client.submitted)
