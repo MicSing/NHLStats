@@ -20,6 +20,9 @@ def parse_clock(text: str | None) -> str | None:
     if not text:
         return None
     cleaned = text.replace("O", "0").replace("o", "0").replace("l", "1").replace("I", "1")
+    tenths = re.fullmatch(r"\s*:?\s*(\d{1,2})\.(\d)\.?\s*", cleaned)
+    if tenths:
+        return f"00:{int(tenths.group(1)):02d}"  # the last minute: seconds and tenths ('33.2', ':29.3')
     m = _CLOCK_RE.search(cleaned)
     if not m:
         digits = re.sub(r"\D", "", cleaned)
@@ -143,11 +146,13 @@ class TesseractReader:
                 return self._tess.image_to_string(clean_crop(crop), config="--psm 6").strip()
             if mode == "banner":
                 return self._banner(crop)
+            if mode == "strip":  # 'POWER PLAY 2:00' next to the scoreboard; reads best cleaned at 3x
+                return self._tess.image_to_string(tight(clean_crop(crop, scale=3)), config="--psm 7").strip()
             if mode == "tag":  # small name tag under a player's ring
                 return self._tess.image_to_string(tight(clean_crop(crop, scale=2)), config="--psm 7").strip()
             # Clock and period: one short line. Tesseract reads it best at the original size,
             # cropped tight (measured on EA NHL screenshots; 3x read '5:42' as '9:42').
-            config = {"clock": "--psm 7 -c tessedit_char_whitelist=0123456789:",
+            config = {"clock": "--psm 7 -c tessedit_char_whitelist=0123456789:.",
                       "period": "--psm 7", "line": "--psm 7"}[mode]
             return self._tess.image_to_string(tight(clean_crop(crop, scale=1)), config=config).strip()
         except Exception as exc:  # noqa: BLE001
@@ -454,6 +459,70 @@ def resolve_aliases(raw: dict, users: list[dict], roster: list[dict]) -> tuple[l
                         "rosterPlayerId": player["rosterPlayerId"] if player else None,
                         "label": user["name"] if user else alias})
     return entries, warnings
+
+
+_STRIP_TIME = re.compile(r"(\d)\s*[:.;]\s*(\d{2})")
+
+
+def parse_strip(text: str | None) -> tuple[str, int | None] | None:
+    """
+    The strip EA NHL shows next to a team's row of the scoreboard: 'POWER PLAY 2:00' (that team's power
+    play and the time left of it) → ('pp', 120); 'DELAYED PENALTY' → ('delayed', None); else None.
+    """
+    if not text:
+        return None
+    t = fold(text).upper().replace("0WER", "OWER")
+    squeezed = re.sub(r"\s+", "", t)
+    if "POWER" in squeezed or "PLAY" in squeezed or re.search(r"P[O0][UVW]\w{1,3}PLA", squeezed):
+        m = _STRIP_TIME.search(t) or re.search(r"PLA\w*?(\d)(\d{2})\b", squeezed)  # '2:00' or '200'
+        secs = int(m.group(1)) * 60 + int(m.group(2)) if m else None
+        return ("pp", secs if secs is not None and secs <= 300 else None)
+    if re.search(r"DELAY|PENALT", t):
+        return ("delayed", None)
+    return None
+
+
+_PAUSE_PERIOD = {"1": "P1", "I": "P1", "2": "P2", "3": "P3"}
+
+
+def parse_pause(text: str | None) -> dict | None:
+    """
+    The header of EA NHL's pause and intermission screens: 'PAUSE COL 3 - VAN 1 / 1ST INTERMISSION' or
+    'PAUSE COL 3 - VAN 2 / 17:25 / 2ND PERIOD' → teams (as listed), score, period, whether it is the break
+    after that period, and the clock. Tesseract reads 0 as O and glues it to the team ('COLO', 'NSHO').
+    """
+    if not text:
+        return None
+    t = fold(text).upper().replace("!", "I")
+    end = re.search(r"(?:END\s*OF\s*)?G?AME\s+([A-Z]{3})\s*([0-9OS]{1,2})\s*[-~–—]+\s*([A-Z]{3})\s*([0-9OS]{1,2})?", t)
+    if end and "PAUSE" not in t:
+        # 'END OF GAME NYI 0 - COL 5': the final score. 5 is read as S, a 0 glued to the team ('COLS').
+        team_b, sb = end.group(3), end.group(4)
+        if sb is None:
+            return None
+        num = lambda x: int(x.replace("O", "0").replace("S", "5"))  # noqa: E731
+        return {"teams": (end.group(1), team_b), "score": (num(end.group(2)), num(sb)), "period": "FINAL",
+                "intermission": True, "clock": None}
+    m = re.search(r"PAUSE\s+(.*)", t)
+    if not m:
+        return None
+    body = m.group(1)
+    parts = re.split(r"\s*/\s*", body)
+    if len(parts) < 2:
+        return None
+    sm = re.match(r"\s*([A-Z]{3})\s*([0-9O]{1,2})\s*[-~–—]+\s*([A-Z]{3})\s*([0-9O]{1,2})\b", parts[0])
+    if not sm:
+        return None
+    num = lambda x: int(x.replace("O", "0"))  # noqa: E731
+    tail = " ".join(parts[1:])
+    pm = re.search(r"\b([123I])[^\s/\d]?\d?\s*(?:ST|ND|NO|RD|RO)\b|\b(OT)\b", tail)  # '18ST' is 1ST
+    if not pm:
+        return None
+    period = "OT" if pm.group(2) else _PAUSE_PERIOD[pm.group(1)]
+    cm = re.search(r"(\d{1,2}):(\d{2})", tail)
+    return {"teams": (sm.group(1), sm.group(3)), "score": (num(sm.group(2)), num(sm.group(4))),
+            "period": period, "intermission": "INTERM" in tail,
+            "clock": f"{int(cm.group(1)):02d}:{cm.group(2)}" if cm else None}
 
 
 _SCORE_RE = re.compile(r"(\d{1,2})\D+(\d{1,2})")

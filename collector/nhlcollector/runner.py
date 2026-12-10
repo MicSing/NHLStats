@@ -24,7 +24,7 @@ from .outbox import Outbox
 from .recorder import Recorder, event_from_answer
 from .rings import resolve_colors
 from .runlog import TYPE_NAMES, RunLog
-from .session import CommandError
+from .session import PERIODS, CommandError
 from .video import format_time
 from .vision import FrameWatcher
 
@@ -345,6 +345,9 @@ class MatchRunner:
         if described:
             event["_display"] = described  # who with the ring colour, strength, minus
         event.update(details)
+        label = q.suggestion.get("periodLabel")
+        if label in PERIODS:
+            event["period"] = PERIODS.index(label) + 1  # when it happened, not when the waiting time ran out
         event["confidence"] = confidence(s)
         # When it happened (the goal banner, the fight prompt) or was seen, not when the waiting time ran out.
         event["_at"] = q.suggestion.get("seenAt") or q.created_at

@@ -110,3 +110,54 @@ def test_resolve_aliases_and_fuzzy_match():
 def test_goal_banner_with_misread_keyword():
     # Read on a full-HD frame of a recording: 'GOAL[1]' came out as 'GQOALI1)'.
     assert parse_banner("PITTSY\nGQOALI1)") == {"type": "goal", "names": ["PITTSY"]}
+
+
+from nhlcollector.ocr import parse_strip  # noqa: E402
+
+
+def test_parse_power_play_strip():
+    assert parse_strip("POWER PLAY 2:00") == ("pp", 120)
+    assert parse_strip("P0WER PLAY 1:58") == ("pp", 118)
+    assert parse_strip("POWERPLAY 4:59") == ("pp", 299)
+    assert parse_strip("DELAYED PENALTY") == ("delayed", None)
+    assert parse_strip("POWER PLAY") == ("pp", None)
+    assert parse_strip("2 POUEBPLAY 2:00") == ("pp", 120)   # hazy video
+    assert parse_strip("2 POUEBPLAY 200") == ("pp", 120)
+    assert parse_strip("~ a .") is None
+    assert parse_strip(None) is None
+
+
+from nhlcollector.ocr import parse_pause  # noqa: E402
+
+
+def test_parse_pause_header_as_read_from_the_recording():
+    assert parse_pause("| PAUSE COL 3 - VAN 1/ 1ST INTERMISSION") == {"teams": ("COL", "VAN"), "score": (3, 1), "period": "P1", "intermission": True, "clock": None}
+    assert parse_pause("| PAUSE COL 3~- VAN 2/ 17:25 / 2ND PERIOD") == {"teams": ("COL", "VAN"), "score": (3, 2), "period": "P2", "intermission": False, "clock": "17:25"}
+    assert parse_pause("| PAUSE COL 5~- VAN 4/ 2NO INTERMISSION")["period"] == "P2"
+    assert parse_pause("| PAUSE ANA O-COL1/ 2ND INTERMISSION")["score"] == (0, 1)
+    assert parse_pause("| PAUSE NY! 0 -COL1/ 1ST INTERMISSION")["teams"] == ("NYI", "COL")
+    assert parse_pause("| PAUSE NYI0-COL3/ 12:06 / 3RD PERIOD")["score"] == (0, 3)
+    assert parse_pause("| PAUSE COLO - NSH 0 / 20:00 / IST PERIOD") == {"teams": ("COL", "NSH"), "score": (0, 0), "period": "P1", "intermission": False, "clock": "20:00"}
+    assert parse_pause("| PAUSE NYR 5 -COL1/ 00:00 / 3RD PERIOD")["score"] == (5, 1)
+    assert parse_pause("| PAUSE COLO - NSH / 20:00 / 1ST PERIOD") is None  # a score missing
+    assert parse_pause("T PAUSE COL 3- VAN1/ 18ST INTERMISSION")["period"] == "P1"
+    assert parse_pause("| PAUSE ACTION TRACKER") is None
+    assert parse_pause("| PAUSE SELECT SIDES") is None
+
+
+def test_parse_end_of_game_header():
+    assert parse_pause("| END OF GAME NYI 0 - COL 5") == {"teams": ("NYI", "COL"), "score": (0, 5), "period": "FINAL", "intermission": True, "clock": None}
+    assert parse_pause("AME NYI0-COLS")["score"] == (0, 5)  # cut at the start, 5 read as S
+    assert parse_pause("J ENO OF GAME COL 8- VANS")["score"] == (8, 5)
+    assert parse_pause("J END OF GAME NYR5~-COL1")["teams"] == ("NYR", "COL")
+    assert parse_pause("| END OF GAME ANA O-COL4")["score"] == (0, 4)
+
+
+def test_parse_clock_last_minute_with_tenths():
+    # In the last minute EA NHL shows seconds and tenths: '33.2', read as ':293' or '21.4'.
+    assert parse_clock("33.2") == "00:33"
+    assert parse_clock("21.4\n") == "00:21"
+    assert parse_clock(":29.3") == "00:29"
+    assert parse_clock("0.4") == "00:00"
+    assert parse_clock("12:34") == "12:34"
+    assert parse_clock("1234") == "12:34"

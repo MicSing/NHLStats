@@ -199,8 +199,14 @@ def tag_name(text: str | None) -> str | None:
         return None
     import re
 
-    words = [w for w in re.findall(r"[^\W\d_]{3,}", text) if w.upper() not in ("DX",)]
+    words = [w for w in re.findall(r"[^\W\d_]{3,}", text)
+             if w.upper() not in NOT_NAMES and len(set(w.upper())) > 1]
     return max(words, key=len) if words else None
+
+
+# Words that are painted on the ice or boards, or belong to the line-change panel, next to the rings.
+NOT_NAMES = {"DX", "PRESSURE", "FWD", "DEF", "DISCOVER", "EDGE", "ADVANCED", "STATS", "ARENA", "ROGERS",
+             "SPORTS", "APP", "NHL", "OFFICIAL", "CREDIT", "CARD", "THE"}
 
 
 def resolve_colors(raw: dict, users: list[dict]) -> tuple[dict[int, str], list[str]]:

@@ -89,3 +89,22 @@ def test_real_team_abbreviations_on_coloured_rows():
         img = frame(name)
         regions, _ = calibrate(img, reader)
         assert reader.read(img, regions["teams"], "teams") == "ANA COL"
+
+
+class TeamsCutReader:
+    """Clock and score read 8 or 4 px to the left too, but only the true spot reads the team rows whole."""
+    available = True
+
+    def read(self, image, region, mode):
+        d = DEFAULTS[region.name]
+        dx, dy = round((region.x - d.x) * 1920), round((region.y - d.y) * 1080)
+        if dy != 4 or dx not in (-8, -4, 0):
+            return None
+        if region.name == "teams":
+            return "COL VAN" if dx == 0 else "CO VA"
+        return {"clock": "13:20", "score": "1 1"}.get(region.name)
+
+
+def test_calibration_prefers_the_shift_where_the_team_rows_read_whole():
+    _, shift = calibrate(Image.new("RGB", (1920, 1080)), TeamsCutReader())
+    assert shift == (0, 4)
