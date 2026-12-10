@@ -110,7 +110,9 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--speed", type=float, default=1.0,
                         help="Rýchlosť prehrávania videa (1 = reálny čas, 4 = 4× rýchlejšie, 0 = čo najrýchlejšie).")
     parser.add_argument("--start", default="0", help="Začať video od času, napr. 1:23:45.")
-    parser.add_argument("--step", type=float, default=1.0, help="Sekundy videa medzi analyzovanými snímkami.")
+    parser.add_argument("--step", type=float, default=1.0, help="Sekundy videa medzi analyzovanými snímkami (scoreboard).")
+    parser.add_argument("--ring-fps", type=float, default=2.5,
+                        help="Koľkokrát za sekundu videa čítať krúžky a mená pod nimi (0 = iba s scoreboardom).")
     parser.add_argument("--auto-after", type=float, default=20.0,
                         help="Po koľkých sekundách (hry) sa tip appky zapíše sám, ak ho nik neopraví (0 = nikdy).")
     parser.add_argument("--clip-fps", type=float, default=5.0,
@@ -158,6 +160,10 @@ def run(argv: list[str] | None = None) -> None:
     questions = QuestionQueue()
     watcher = FrameWatcher(bridge.grab_frame, RegionStore(cfg.data_dir / "regions.json"), questions, reader=reader)
     watcher.analyze_every = analyze_every
+    if args.ring_fps > 0 and args.clip_fps > 0:
+        # Names under the rings need many looks: read the rings on in-between frames too.
+        watcher.ring_frames = max(1, round(args.clip_fps / args.ring_fps))
+        watcher.ring_every = 1
     watcher.interval = frame_step
     if args.clip_fps > 0:
         watcher.buffer = FrameBuffer(seconds=args.clip_seconds)
@@ -165,6 +171,7 @@ def run(argv: list[str] | None = None) -> None:
         watcher.now = video.now
         questions.clock = video.now
         watcher.interval = 0 if args.speed <= 0 else frame_step / args.speed
+        video.on_seek = watcher.forget_game
     log = RunLog(cfg.data_dir, position=(lambda: video.position) if video else (lambda: None))
     # A replay keeps its outboxes in the run folder: re-running a recording starts clean.
     data_dir = log.dir if video else cfg.data_dir
@@ -195,7 +202,7 @@ def run(argv: list[str] | None = None) -> None:
     server = None
     if args.port:
         try:
-            server = start_web(WebApp(None, watcher, runner), args.port)
+            server = start_web(WebApp(None, watcher, runner, speed=args.speed), args.port)
             print(f"Lokálna stránka: http://localhost:{args.port}  (obraz, sledované oblasti, stav)")
         except OSError as exc:
             print(f"Lokálnu stránku sa nepodarilo spustiť na porte {args.port}: {exc}")

@@ -18,8 +18,9 @@ STATUS_LABELS = {"Proposed": "čaká na potvrdenie", "Confirmed": "potvrdené", 
 class WebApp:
     """Local page (127.0.0.1 only) that shows what the Collector sees and asks what happened."""
 
-    def __init__(self, recorder: Recorder | None, watcher: FrameWatcher, runner=None):
+    def __init__(self, recorder: Recorder | None, watcher: FrameWatcher, runner=None, speed: float = 1.0):
         self._recorder = recorder
+        self.speed = speed
         self.watcher = watcher
         self.runner = runner  # MatchRunner: the match changes during the run
         self._status_checked = 0.0
@@ -49,7 +50,38 @@ class WebApp:
             "detector": {"enabled": w.detector_enabled, "available": w.pillow,
                          "diff": round(w.detector.last_diff, 1), "threshold": w.detector.threshold},
             "regions": [r for r in w.regions.all() if r["name"] != "controlled" or w.controlled_box],
+            "rings": [{"userId": uid, **lab} for uid, lab in w.ring_labels.items()],
+            "player": self._player(),
         }
+
+    def _player(self) -> dict | None:
+        """The video's controls for the page (only when replaying a file)."""
+        v = getattr(self.runner, "video", None) if self.runner else None
+        if v is None:
+            return None
+        return {"position": v.position, "duration": v.duration, "paused": v.paused,
+                "speed": self.speed, "finished": v.finished}
+
+    def control(self, body: dict) -> dict:
+        """Pause, play, jump (to a time or by seconds) and speed of the replayed video."""
+        v = getattr(self.runner, "video", None) if self.runner else None
+        if v is None:
+            raise CommandError("Ovládanie je iba pri prehrávaní videa (--video).")
+        action = body.get("action")
+        if action == "pause":
+            v.pause()
+        elif action == "play":
+            v.play()
+        elif action == "seek":
+            target = float(body["to"]) if "to" in body else (v.position or v.start) + float(body.get("by", 0))
+            v.seek(target)
+        elif action == "speed":
+            self.speed = float(body["speed"])
+            step = v.step
+            self.watcher.interval = 0 if self.speed <= 0 else step / self.speed
+        else:
+            raise CommandError(f"Neznáma akcia: {action}")
+        return {"ok": True, "player": self._player()}
 
     # ─── state for the page ───────────────────────────────────────────────
 
@@ -183,6 +215,8 @@ def _make_handler(app: WebApp):
                     return self._json(app.quick(body))
                 if path == "/api/ask":
                     return self._json(app.ask_now())
+                if path == "/api/player":
+                    return self._json(app.control(body))
                 if path == "/api/detector":
                     app.watcher.detector_enabled = bool(body.get("enabled"))
                     if "threshold" in body:
