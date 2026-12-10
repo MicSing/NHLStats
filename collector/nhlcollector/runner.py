@@ -199,7 +199,8 @@ class MatchRunner:
         self.recorders.append(recorder)
         self.state, self.error = "active", None
         self.watcher.waiting = False
-        mode = "zapisujem priamo do NHLStats" if self.apply else "TEST: posielam iba návrhy na potvrdenie"
+        mode = ("BEZ BACKENDU: udalosti ukladám iba do výstupu behu" if getattr(self.client, "offline", False)
+                else "zapisujem priamo do NHLStats" if self.apply else "TEST: posielam iba návrhy na potvrdenie")
         self.log.say(f"✓ Začal sa zápas {describe(ctx['match'])} ({'doma' if ctx['hostedIsHome'] else 'vonku'}), {mode}.")
         self.log.say("  Hráči: " + ", ".join(u["name"] + (f" [{u['position']}]" if u.get("position") else "")
                                            for u in ctx["users"]))
