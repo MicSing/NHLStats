@@ -101,6 +101,7 @@ class MatchRunner:
         watcher.on_tick_done = self.on_tick_done
         watcher.on_no_frame = self.on_no_frame
         watcher.on_readings = self.on_readings
+        watcher.on_note = log.say
 
     # ─── which match ──────────────────────────────────────────────────────
 
@@ -152,16 +153,18 @@ class MatchRunner:
                     return  # the last game's final screen, not the next match yet
                 verdict = self._verifier.feed(teams)
                 if verdict == "ok":
-                    self._bind()
+                    self._bind(self.home_first)
+                elif verdict == "swapped":
+                    # The right two teams, rows the other way round than home_first says: the team
+                    # abbreviations tell which row is whose, so the scores are read that way round.
+                    top, bottom = self._verifier.seen or ("?", "?")
+                    self.log.say(f"Scoreboard ukazuje {top} hore a {bottom} dole, teda "
+                                 f"{'hostí' if self.home_first else 'domácich'} hore: skóre čítam podľa toho.")
+                    self._bind(not self.home_first)
                 elif verdict:
                     top, bottom = self._verifier.seen or ("?", "?")
-                    if verdict == "swapped":
-                        self.error = (f"CHYBA: na obrazovke je {top} – {bottom} (hore – dole), teda domáci a hostia "
-                                      f"naopak ako v NHLStats ({describe(self.expected)}). Ak scoreboard ukazuje "
-                                      "hostí hore, nastav [vision] home_first = false. Nič sa nezapisuje, čakám.")
-                    else:
-                        self.error = (f"CHYBA: na obrazovke je {top} – {bottom}, ale ďalší zápas v NHLStats je "
-                                      f"{describe(self.expected)}. Nič sa nezapisuje, čakám na správny zápas.")
+                    self.error = (f"CHYBA: na obrazovke je {top} – {bottom}, ale ďalší zápas v NHLStats je "
+                                  f"{describe(self.expected)}. Nič sa nezapisuje, čakám na správny zápas.")
                     self.log.say(self.error)
             elif self.state == "active" and self._game_verifier and period != "FINAL":
                 if self._game_verifier.feed(teams) == "mismatch":
@@ -170,7 +173,7 @@ class MatchRunner:
                                  f"{describe(self.recorder.ctx['match'])} sa nezachytil.")
                     self._finish(note="Koniec zápasu sa nezachytil: na obrazovke sa začal iný zápas.")
 
-    def _bind(self) -> None:
+    def _bind(self, home_first: bool | None = None) -> None:
         match = self.expected
         try:
             ctx = self.client.context(match["id"])
@@ -184,11 +187,13 @@ class MatchRunner:
         recorder = Recorder(self.client, ctx, self.bridge, Outbox(match_dir / "outbox.json"), apply=self.apply)
         self.watcher.reset(ctx)
         self.configure(self.watcher, ctx)
+        home_first = self.home_first if home_first is None else home_first
+        self.watcher.home_first = home_first
         recorder.game = self.watcher.game
         recorder.on_recorded = lambda event, d=match_dir: self._on_recorded(event, d)
         self.watcher.on_game_change = self._on_game_change
         self.watcher.on_moment = lambda label, before, after, d=match_dir: self._clip(d / "clips", label, before, after)
-        self._game_verifier = MatchVerifier(ctx["match"], home_first=self.home_first, aliases=self.team_aliases,
+        self._game_verifier = MatchVerifier(ctx["match"], home_first=home_first, aliases=self.team_aliases,
                                             need=3, need_mismatch=6)
         self.recorder = recorder
         self.recorders.append(recorder)

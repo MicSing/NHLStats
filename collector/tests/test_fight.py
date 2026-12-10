@@ -58,3 +58,9 @@ def test_same_names_right_after_a_decided_fight_do_not_start_another():
     assert not t.announce(["MAKAR", "SMITH"], 20) and not t.announce(["MAKAR", "SMITH"], 21)
     t.announce(["MAKAR", "SMITH"], 200)
     assert t.announce(["MAKAR", "SMITH"], 201)
+
+
+def test_line_change_panel_in_the_corner_is_not_a_fight():
+    assert parse_fight_names("ANA\nLW C. GAUTHIER\nC L. CARLSSON\nRW T. TERRY\nFWD 1") == []
+    assert parse_fight_names("COL\nR. COLTON\nG. LANDESKOG\nN. ROY\nFWD 3") == []
+    assert parse_fight_names("COLTON GAUTHIER CARLSSON") == []

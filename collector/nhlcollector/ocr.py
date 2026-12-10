@@ -52,6 +52,10 @@ def parse_period(text: str | None) -> str | None:
     for word, p in (("FIRST", "P1"), ("SECOND", "P2"), ("THIRD", "P3")):
         if word in t:
             return p
+    # The digit got lost ('2ND' read as 'IND' or 'aND'): the ordinal ending still tells the period.
+    m = re.fullmatch(r"[A-Z]{0,2}(ST|ND|RD)", t)
+    if m:
+        return {"ST": "P1", "ND": "P2", "RD": "P3"}[m.group(1)]
     return None
 
 
@@ -151,6 +155,8 @@ class TesseractReader:
                 return self._teams(crop)
             if mode == "text":
                 return self._tess.image_to_string(clean_crop(crop), config="--psm 6").strip()
+            if mode == "banner":
+                return self._banner(crop)
             if mode == "tag":  # small name tag under a player's ring
                 return self._tess.image_to_string(tight(clean_crop(crop, scale=2)), config="--psm 7").strip()
             # Clock and period: one short line. Tesseract reads it best at the original size,
@@ -161,6 +167,36 @@ class TesseractReader:
         except Exception as exc:  # noqa: BLE001
             log.warning("OCR failed: %s", exc)
             return None
+
+    def _banner(self, crop) -> str | None:
+        """
+        A banner. The usual cleaned read first; when that is not a banner (the scorer's photo next to
+        the name upsets the threshold), the text column alone and a sparse read of the plain grey
+        picture are tried too, and the read with the most names wins.
+        """
+        from PIL import ImageOps
+
+        text = self._tess.image_to_string(clean_crop(crop), config="--psm 6").strip()
+        if parse_banner(text):
+            return text
+        reads = [text]
+        # The text column alone, without the photo that follows a short name.
+        reads.append(self._tess.image_to_string(
+            clean_crop(crop.crop((0, 0, int(crop.width * 0.6), crop.height))), config="--psm 6").strip())
+        gray = ImageOps.grayscale(crop)
+        gray = gray.resize((gray.width * 2, gray.height * 2))
+        d = self._tess.image_to_data(gray, config="--psm 11", output_type=self._tess.Output.DICT)
+        words = [(d["top"][i], d["left"][i], d["height"][i], d["text"][i].strip())
+                 for i in range(len(d["text"])) if d["text"][i].strip() and float(d["conf"][i]) >= 50]
+        lines: list[list[tuple]] = []
+        for w in sorted(words):
+            if lines and abs(w[0] - lines[-1][0][0]) <= max(w[2], lines[-1][0][2]) * 0.6:
+                lines[-1].append(w)
+            else:
+                lines.append([w])
+        reads.append("\n".join(" ".join(x[3] for x in sorted(line, key=lambda x: x[1])) for line in lines))
+        parsed = [(len(b["names"]), -i, r) for i, r in enumerate(reads) if (b := parse_banner(r))]
+        return max(parsed)[2] if parsed else text
 
     def _score(self, crop) -> str | None:
         """
@@ -281,7 +317,7 @@ def tight(clean, border: int = 10):
 
 # ─── banners ───────────────────────────────────────────────────────────────
 
-_GOAL_LINE = re.compile(r"\bG[O0Q]{1,2}AL\b|\bG[O0Q]{1,2}AL[\[(|I1]|SCORES|GÓL", re.I)
+_GOAL_LINE = re.compile(r"\bG[O0Q]{1,2}ALS?\b|\bG[O0Q]{1,2}AL[\[(|I1]|SCORES|GÓL", re.I)
 _ASSIST_LINE = re.compile(r"ASS[I1l]ST", re.I)
 _PENALTY_LINE = re.compile(r"PENALTY|MINOR|MAJOR|TRIPPING|HOOKING|SLASHING|ROUGHING|INTERFERENCE|HOLDING", re.I)
 _UNASSISTED = re.compile(r"UNASSISTED", re.I)
@@ -319,6 +355,7 @@ def parse_banner(text: str | None) -> dict | None:
             ln = ",".join(re.split(r"G[O0Q]{1,2}AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
         for part in re.split(r"[,;/]", ln):
             part = re.sub(r"[^\w' .-]", "", part).strip(" .-'")
+            part = " ".join(w for w in part.split() if len(w) > 1 or w.isupper())  # 'ROY r': a stray mark
             if len(part) >= 3 and not part.isdigit():  # shorter bits are OCR noise ('GOAL[1]' read as 'IT')
                 names.append(part)
     return {"type": kind, "names": names}

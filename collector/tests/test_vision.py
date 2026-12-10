@@ -213,7 +213,9 @@ def test_ea_style_goal_then_assists_banner_then_score(tmp_path):
     assert q.suggestion["kind"] == "goal"
     assert q.suggestion["rosterPlayerId"] == 1 and q.suggestion["userId"] == 10
     assert q.suggestion["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
-    assert q.suggestion["clock"] == "14:40"
+    # The banner shows the time elapsed (14:40 here), not the time left: the last clock read with the
+    # scoreboard visible is the goal time (the clock stops at a goal).
+    assert q.suggestion["clock"] == "14:59"
 
 
 def test_away_first_scoreboard_and_alias_scorer(tmp_path):
@@ -249,7 +251,8 @@ def test_ring_colour_memory_decides_the_scorers_user(tmp_path):
     frames = []
     for i, step in enumerate(script):
         img = Image.open(io.BytesIO(frame_for(step, i)))
-        ImageDraw.Draw(img).ellipse((140, 90, 165, 100), outline=(40, 200, 60), width=2)
+        ImageDraw.Draw(img).rectangle((110, 70, 200, 125), fill=(225, 228, 232))  # ice around the skater
+        ImageDraw.Draw(img).ellipse((140, 90, 165, 100), outline=(40, 200, 60), width=1)
         frames.append(jpeg(img))
     it = iter(frames)
     w = FrameWatcher(lambda: next(it), RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader(script))
@@ -303,6 +306,7 @@ def test_fight_names_then_ring_decide_a_won_fight(tmp_path):
         img = Image.open(io.BytesIO(frame_for(step, i)))
         if step.get("fight"):
             ImageDraw.Draw(img).rectangle((5, 145, 90, 160), fill=(230, 230, 230))
+        ImageDraw.Draw(img).rectangle((100, 60, 319, 115), fill=(225, 228, 232))  # ice
         ImageDraw.Draw(img).ellipse((x - 12, 80, x + 12, 90), outline=(40, 200, 60), width=2)
         frames.append(jpeg(img))
     it, clock = iter(frames), Clock()

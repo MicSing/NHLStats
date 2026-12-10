@@ -88,9 +88,15 @@ def test_other_teams_on_screen_are_an_error_and_nothing_is_recorded(tmp_path):
     assert client.submitted == []
 
 
-def test_swapped_home_and_away_is_reported(tmp_path):
-    runner, _, said = run([{**BOARD, "teams": "WIZ ITC"}] * 10, tmp_path)
-    assert runner.state == "waiting" and "home_first" in runner.error
+def test_away_team_on_top_is_read_from_the_abbreviations(tmp_path):
+    # Match 101 is ITC (home) – WIZ; the scoreboard shows WIZ on top: the top score is WIZ's.
+    swapped = {**BOARD, "teams": "WIZ ITC"}
+    script = [swapped] * 12 + [{**swapped, "score": "1 0"}] * 12  # swapped needs 8 reads to be sure
+    runner, client, said = run(script, tmp_path)
+    assert runner.state == "active" and runner.recorder.match_id == 101 and runner.watcher.home_first is False
+    assert any("WIZ hore" in s for s in said)
+    goals = [e for _, e, _ in client.submitted if e["eventType"] == "Goal"]
+    assert len(goals) == 1 and goals[0]["isOpponent"]
 
 
 def test_matching_teams_start_the_match_and_goals_are_written_automatically(tmp_path):

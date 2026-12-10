@@ -26,11 +26,15 @@ def parse_fight_names(text: str | None) -> list[str]:
     """Names shown in the fight corner: words of 3+ letters that are not part of the prompt, top to bottom."""
     if not text:
         return []
+    upper = fold(text).upper()
+    # The line-change panels (team, three skaters, 'FWD 1' / 'DEF 2') sit in the same corners.
+    if re.search(r"\b(FWD|DEF|LINE|PP|PK)\s*\d", upper):
+        return []
     names = []
-    for word in re.findall(r"[^\W\d_][^\W\d_'.-]{2,}", fold(text).upper()):
+    for word in re.findall(r"[^\W\d_][^\W\d_'.-]{2,}", upper):
         if word not in _NOT_NAMES and word not in names:
             names.append(word)
-    return names
+    return names if len(names) <= 2 else []  # a fight has two players: more names is a line, not a fight
 
 
 def ring_center(tag_box: tuple[float, float, float, float]) -> tuple[float, float]:
