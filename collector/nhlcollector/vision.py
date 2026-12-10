@@ -198,6 +198,10 @@ class QuestionQueue:
             return len(open_)
 
 
+# What a goal suggestion carries about the power play (kept when a later banner improves the suggestion).
+STRENGTH_KEYS = ("goalType", "strength", "minusFor", "minusLabels")
+
+
 class FrameWatcher:
     """
     Pulls a frame from OBS about once a second and works out what is going on:
@@ -232,6 +236,9 @@ class FrameWatcher:
         self.on_teams: Callable[[tuple[str, str] | None, str | None], None] | None = None
         self.on_tick_done: Callable[[], None] | None = None
         self.on_no_frame: Callable[[], None] | None = None  # no frame this tick (OBS gone, or the video ended)
+        # Power plays from the penalty banners (see strength.py).
+        from .strength import Strength
+        self.strength = Strength()
         # Fights: announced by names in the fight corner, decided by the rings (see fight.py).
         from .fight import FightTracker
         self.fights = FightTracker(window=25.0)
@@ -323,6 +330,8 @@ class FrameWatcher:
         self._score_question = None
         self.controlled, self._controlled_candidate = None, None
         self.user_players, self._tag_candidates = {}, {}
+        from .strength import Strength
+        self.strength = Strength()
         self.fights.current, self.fight_detector.baseline, self._fight_reread_at = None, None, None
         self.readings = {}
         if context is not None:
@@ -583,7 +592,11 @@ class FrameWatcher:
         suggestion = {"kind": "fight", "userId": uid, "rosterPlayerId": player_id, "fightOutcome": outcome,
                       "userSure": r["userId"] is not None, "clock": self.game.clock, "seenAt": r["at"]}
         label = {"Won": "vyhral", "Lost": "prehral"}.get(outcome, "výsledok neviem")
-        who = user["name"] + (f" ({self._player_name(player_id)})" if player_id else "")
+        who = self._who(uid, self._player_name(player_id))
+        opponents = [n for n in r["names"] if not ((x := self._resolve(n)) and x.get("rosterPlayerId"))]
+        suggestion["whoLabel"] = who
+        if opponents:
+            suggestion["opponentLabel"] = opponents[0]
         how = "podľa krúžku" if r["userId"] is not None else "podľa mena v rohu, krúžok som nevidel"
         self.questions.ask("fight", f"Bitka: {who}, {label}? ({how})", frame, suggestion)
 
@@ -658,6 +671,7 @@ class FrameWatcher:
         suggestion["clock"] = (goal_banner or {}).get("clock") or self.game.clock
         if goal_banner:
             suggestion["seenAt"] = goal_banner["at"]  # the moment of the goal, for the black box and the check
+        suggestion.update(self._goal_strength(ours, suggestion["clock"]))
         q = self.questions.ask("score_change", self._goal_text(suggestion, home, away), frame, suggestion)
         self._score_question = (q.id, self.now())
 
@@ -716,29 +730,92 @@ class FrameWatcher:
             if scorer.get("source") == "controlled":
                 s["scorerSource"] = "controlled"
             # One player can be named twice (gamertag and surname): keep each once, never the scorer.
-            assists, labels, seen = [], [], {scorer["rosterPlayerId"]}
+            s["whoLabel"] = self._who(scorer["userId"], scorer["label"])
+            assists, labels, who, seen = [], [], [], {scorer["rosterPlayerId"]}
             for n in assist_names:
                 r = self._resolve(n)
                 if r and r["rosterPlayerId"] not in seen:
                     seen.add(r["rosterPlayerId"])
                     labels.append(r["label"])
+                    who.append(self._who(r["userId"], r["label"]))
                     if r["userId"]:  # an assist counts only for a user seen with that player (ring)
                         assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
             s["assists"] = assists[:2]
             s["assistLabels"] = labels[:2]
+            s["assistWho"] = who[:2]
         return s
 
     def _goal_text(self, s: dict, home: int, away: int) -> str:
         score = f"{home}:{away}"
         if s.get("kind") == "opp_goal":
-            return f"Skóre {score}: gól súpera?"
+            text = f"Skóre {score}: gól súpera"
+            if s.get("strength") == "PP":
+                text += " v našom oslabení" + (f" (mínus: {', '.join(s['minusLabels'])})" if s.get("minusLabels") else "")
+            return text + "?"
         name = s.get("scorerLabel") or self._player_name(s.get("rosterPlayerId"))
-        text = f"Skóre {score}: náš gól" + (f", strelec {name}?" if name else ". Kto skóroval?")
+        kind = {"PP": "náš gól v presilovke", "SH": "náš gól v oslabení"}.get(s.get("strength"), "náš gól")
+        text = f"Skóre {score}: {kind}" + (f", strelec {name}?" if name else ". Kto skóroval?")
         if s.get("scorerSource") == "controlled":
             text += " (podľa ovládaného hráča)"
         elif s.get("controlledLabel"):
             text += f" Pred gólom bol ovládaný {s['controlledLabel']}."
         return text
+
+    def _who(self, user_id, player_label: str | None = None) -> str:
+        """'Michal (žltý, Nathan Roy)': the user, their ring colour and the player, as far as known."""
+        user = next((u for u in self.context.get("users", []) if u["userId"] == user_id), None)
+        from .rings import COLOR_NAMES_SK
+
+        color = self.user_colors.get(user_id)
+        color = COLOR_NAMES_SK.get((color or "").lower(), color)
+        inner = ", ".join(x for x in (color, player_label) if x)
+        if user is None:
+            return (player_label or "neznámy") + " (krúžok nevidel)"
+        return user["name"] + (f" ({inner})" if inner else "")
+
+    def _goal_strength(self, ours: bool, clock: str | None) -> dict:
+        """Power play, short-handed or even for a goal, and on our penalty kill whom the minus goes to."""
+        from .strength import game_seconds
+
+        at = game_seconds(self.game.period, clock or self.game.clock)
+        if at is None:
+            return {}
+        st = self.strength.on_goal(ours=ours, at=at)
+        out: dict = {"strength": st["strength"]}
+        if st["strength"] != "EV":
+            out["goalType"] = "PowerPlay" if st["strength"] == "PP" else "ShortHanded"
+        if st["against"]:
+            out["minusFor"] = [p.user_id for p in st["against"]]
+            out["minusLabels"] = [p.label for p in st["against"]]
+        return out
+
+    def _on_penalty_banner(self, parsed: dict, text: str, frame: bytes) -> None:
+        """A penalty: ours when a name is on our roster (the user: by ring), else the opponent's."""
+        import re
+
+        from .strength import game_seconds
+
+        now = self.now()
+        recent = [b for b in self.parsed_banners[:-1] if b["type"] == "penalty" and now - b["at"] < 30]
+        if recent:
+            return  # the same penalty shown again (the banner slides, replays)
+        m = re.search(r"\b(2|4|5|10)\s*(?:MIN|:00|')", text.upper())
+        minutes = int(m.group(1)) if m else 2
+        who = next((r for n in parsed["names"] if (r := self._resolve(n)) and r.get("rosterPlayerId")), None)
+        clock = self.game.clock
+        at = game_seconds(self.game.period, clock)
+        if who:
+            label = self._who(who["userId"], who["label"])
+            s = {"kind": "penalty", "userId": who["userId"], "rosterPlayerId": who["rosterPlayerId"],
+                 "userSure": who["userSure"], "clock": clock, "seenAt": now, "minutes": minutes, "whoLabel": label}
+            text_q = f"Trest ({minutes} min): {label}?"
+        else:
+            label = ", ".join(parsed["names"]) or "súper"
+            s = {"kind": "opp_penalty", "clock": clock, "seenAt": now, "minutes": minutes, "whoLabel": label}
+            text_q = f"Trest súpera ({minutes} min, {label}): naša presilovka?"
+        if at is not None:
+            self.strength.add(ours=bool(who), user_id=(who or {}).get("userId"), label=label, at=at, minutes=minutes)
+        self.questions.ask("penalty", text_q, frame, s)
 
     def _player_name(self, roster_player_id) -> str | None:
         p = next((p for p in self.context.get("roster", []) if p["rosterPlayerId"] == roster_player_id), None)
@@ -755,6 +832,9 @@ class FrameWatcher:
                 return  # the same banner read again
             self.parsed_banners.append({**parsed, "at": now, "clock": self.game.clock})
             self.parsed_banners = [b for b in self.parsed_banners if now - b["at"] < 60]
+            if parsed["type"] == "penalty" and self.game.period != "SO":
+                self._on_penalty_banner(parsed, text, frame)
+                return
 
         if self.game.period == "SO":
             if banner_outcome(text) != "goal":
@@ -780,6 +860,7 @@ class FrameWatcher:
                          (len(s.get("assists") or []) > len(old.get("assists") or []))
                 if better:
                     s["clock"] = old.get("clock")
+                    s.update({k: old[k] for k in STRENGTH_KEYS if k in old})
                     score = self.game.score or (0, 0)
                     home, away = score if self.home_first else (score[1], score[0])
                     self.questions.suggest(qid, s, self._goal_text(s, home, away))

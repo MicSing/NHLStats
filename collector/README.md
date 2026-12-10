@@ -198,7 +198,39 @@ kalibrácii; predvolene vľavo dole, nastav ju podľa nahrávky):
 
 Keď je výsledok známy, bitka sa zapíše po čase sama ako ostatné udalosti, s istotou *Medium* (krúžok
 videný) alebo *Low* (iba meno). Keď výsledok nevidno, otázka počká na teba. Ten istý nápis hneď po
-bitke sa nepočíta ako ďalšia bitka.
+bitke sa nepočíta ako ďalšia bitka. Ak výsledok nikto nedoplní do konca zápasu, bitka sa nezapíše
+(NHLStats výsledok potrebuje). Zostane však v `events.jsonl` (`fightOutcome: null`) aj s krúžkom a menom
+súpera, takže ju v `label` doplníš.
+
+## Kto čo urobil: krúžky, presilovky, mínusy
+
+Každá udalosť nesie používateľa aj farbu jeho krúžku, napríklad
+`Michal (žltý, Nathan Roy), asist. Jano (zelený, Cale Makar) · v presilovke`. Používateľ sa určí vždy
+podľa krúžku: podľa mena, ktoré bolo pod krúžkom prečítané naposledy, nikdy podľa postu. Asistencia sa
+používateľovi pripíše, len ak jeho krúžok bol s tým hráčom videný.
+
+| Udalosť | Čo sa zapíše |
+|---|---|
+| Gól | strelec, používateľ a farba; asistencie s farbami; či bol gól v presilovke alebo v oslabení |
+| Gól súpera | či bol v našom oslabení a **komu mínus**: používateľ (a farba), ktorý vtedy sedel na trestnej lavici |
+| Trest | náš (používateľ podľa krúžku) alebo súpera, počet minút (z nápisu, inak 2) |
+| Bitka | kto sa bil (farba krúžku), proti komu (meno z rohu), výsledok |
+
+Presilovka sa počíta z trestov prečítaných na obrazovke: trest trvá svoje minúty herného času (podľa
+periódy a času na hodinách). Gól v presilovke ukončí prvý dvojminútový trest. Ak súper dá gól, kým
+náš hráč sedí na trestnej lavici, mínus sa pripíše jeho používateľovi.
+
+Všetko je v `summary.txt` aj v `events.jsonl`. Polia: `who`, `assists`, `opponent`, `strength`
+(PP/SH/EV), `minusFor` (userId), `minus` (meno s farbou), `minutes`. Pri `--offline` sa farby berú
+z `users[].color` v offline súbore.
+
+Zatiaľ sa nerozpoznáva:
+- **Hity.** Hra ich neohlasuje nápisom. Značkuj ich na stránke `label` (H) a z tých značiek sa neskôr
+  dá naučiť detektor.
+- **Kto bol faulovaný.** Hra ukazuje iba previnilca, nie obeť. Plusko za vybojovanú presilovku si
+  označ ručne.
+- **Presný tvar nápisu trestu v EA NHL.** Rozpoznáva sa podľa slov PENALTY / MINOR / MAJOR / TRIPPING /
+  HOOKING / SLASHING / ROUGHING / INTERFERENCE / HOLDING. Ak hra píše iné, treba screenshot.
 
 ## Značkovanie hitov a bitiek
 

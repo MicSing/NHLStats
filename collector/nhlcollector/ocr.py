@@ -339,6 +339,8 @@ def parse_banner(text: str | None) -> dict | None:
             ln = re.sub(r"G[O0Q]{1,2}AL\s*(?:[\[(|{]\s*\w{1,2}\s*[\])|}]?|\w{1,2}\s*[\])|}])", "GOAL", ln, flags=re.I)  # 'GOAL[1]'
             # 'GOAL MACKINNON Assist: MAKAR' on one line: keep what follows the keyword
             ln = ",".join(re.split(r"G[O0Q]{1,2}AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
+            if kind == "penalty":  # 'SMITH HOOKING 2 MIN': the infraction and its minutes aren't names
+                ln = ",".join(re.split(_PENALTY_LINE.pattern + r"|\d+\s*(?:MIN\w*|:00)?", ln, flags=re.I))
         for part in re.split(r"[,;/]", ln):
             part = re.sub(r"[^\w' .-]", "", part).strip(" .-'")
             part = " ".join(w for w in part.split() if len(w) > 1 or w.isupper())  # 'ROY r': a stray mark

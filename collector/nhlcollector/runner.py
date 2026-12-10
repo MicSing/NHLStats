@@ -53,6 +53,37 @@ def configure_watcher(watcher: FrameWatcher, ctx: dict, cfg, say: Callable[[str]
         say(f"  {warning}")
 
 
+STRENGTH_NAMES = {"PP": "v presilovke", "SH": "v oslabení"}
+
+
+def describe_event(s: dict) -> str | None:
+    """
+    Who did it, with the ring colour, from the app's suggestion: 'Michal (žltý, Nathan Roy), asist. Jano
+    (zelený, Cale Makar) · v presilovke'. For a goal against us on our penalty kill, whom the minus goes to.
+    """
+    kind = s.get("kind", "")
+    parts = []
+    if kind == "goal" and s.get("whoLabel"):
+        parts.append(s["whoLabel"] + (", asist. " + ", ".join(s["assistWho"]) if s.get("assistWho") else ""))
+    elif kind == "fight" and s.get("whoLabel"):
+        outcome = {"Won": "vyhral", "Lost": "prehral", "Draw": "remíza"}.get(s.get("fightOutcome"), "výsledok neviem")
+        parts.append(f"{s['whoLabel']}: {outcome}" + (f" (proti {s['opponentLabel']})" if s.get("opponentLabel") else ""))
+    elif kind in ("penalty", "opp_penalty") and s.get("whoLabel"):
+        parts.append(f"{s['whoLabel']}, {s.get('minutes', 2)} min")
+    if kind in ("goal", "opp_goal") and s.get("strength") in STRENGTH_NAMES:
+        parts.append(("súper " if kind == "opp_goal" else "") + STRENGTH_NAMES[s["strength"]])
+    if s.get("minusLabels"):
+        parts.append("mínus: " + ", ".join(s["minusLabels"]))
+    return " · ".join(parts) or None
+
+
+def local_details(s: dict) -> dict:
+    """The suggestion's who/colour/strength facts, kept with the event locally (events.jsonl), never sent."""
+    keys = {"whoLabel": "_who", "assistWho": "_assists", "opponentLabel": "_opponent", "strength": "_strength",
+            "minusFor": "_minusFor", "minusLabels": "_minus", "minutes": "_minutes"}
+    return {local: s[k] for k, local in keys.items() if s.get(k) not in (None, [], "")}
+
+
 def confidence(suggestion: dict) -> str:
     """How sure the app is about an event it recorded on its own."""
     kind = suggestion.get("kind", "")
@@ -234,11 +265,14 @@ class MatchRunner:
         for q in self.watcher.questions.open():
             if q.suggestion and (force or now - q.created_at >= self.auto_after):
                 if q.suggestion.get("kind") == "fight" and not q.suggestion.get("fightOutcome"):
+                    if force:
+                        self._log_open_fight(q)
                     continue  # who won couldn't be seen: leave it to the operator (logged at the match end)
                 self._record_suggestion(q)
 
     def _record_suggestion(self, q) -> None:
         s = dict(q.suggestion)
+        details, described = local_details(s), describe_event(s)
         session = self.recorder.session
         try:
             event = event_from_answer(session, s)
@@ -256,12 +290,26 @@ class MatchRunner:
             event["_display"] = ("strelec bez používateľa (krúžok ho nevidel): " + s["scorerLabel"]
                                  + (", asist. " + ", ".join(s["assistLabels"]) if s.get("assistLabels") else ""))
             s = {"kind": s.get("kind")}
+        if described:
+            event["_display"] = described  # who with the ring colour, strength, minus
+        event.update(details)
         event["confidence"] = confidence(s)
         # When it happened (the goal banner, the fight prompt) or was seen, not when the waiting time ran out.
         event["_at"] = q.suggestion.get("seenAt") or q.created_at
         self.recorder.record_event(event, note=f"Automaticky: {q.text}")
         self.watcher.questions.resolve(q.id, "answered", event["eventType"])
         self._say_event(event)
+
+    def _log_open_fight(self, q) -> None:
+        """A fight whose winner couldn't be seen: not written (it needs an outcome), but kept in events.jsonl."""
+        s = q.suggestion
+        at = s.get("seenAt") or q.created_at
+        event = {"eventType": "Fight", "isOpponent": False, "userId": s.get("userId"), "gameClock": s.get("clock"),
+                 "period": self.recorder.session.period, "fightOutcome": None, "confidence": "Low",
+                 "clientEventId": f"fight-{q.id}-{int(at)}",  # stable, so label --run imports it once
+                 "_display": (describe_event(s) or "bitka") + " – nezapísané, doplň výsledok", **local_details(s)}
+        self.log.event(self.recorder.match_id, event, self._video_time(at))
+        self.log.say(f"  ? Bitka bez výsledku: {event['_display']}")
 
     def _on_recorded(self, event: dict, match_dir: Path) -> None:
         """Every recorded event (automatic or answered on the page): a black-box clip and a line in events.jsonl."""

@@ -3,7 +3,7 @@ import io
 from PIL import Image
 
 from nhlcollector.runlog import RunLog
-from nhlcollector.runner import MatchRunner, confidence
+from nhlcollector.runner import MatchRunner, confidence, describe_event, local_details
 from nhlcollector.vision import FrameWatcher, QuestionQueue, RegionStore
 
 USERS = [{"userId": 10, "name": "Michal", "position": "C"}, {"userId": 11, "name": "Peter", "position": "LD"}]
@@ -221,3 +221,40 @@ def test_written_events_are_kept_with_the_video_time_they_were_seen(tmp_path):
     goal = next(r for r in rows if r["type"] == "Goal")
     # The score changed at second 5–6 of the video; it was written 5 s later, but kept with the moment it was seen.
     assert 5 <= goal["t"] <= 7 and goal["opponent"] and goal["match"] == 101
+
+
+def test_the_event_text_names_users_with_ring_colours_strength_and_minus():
+    goal = {"kind": "goal", "whoLabel": "Michal (žltý, Nathan Roy)", "assistWho": ["Jano (zelený, Cale Makar)"],
+            "strength": "PP"}
+    assert describe_event(goal) == "Michal (žltý, Nathan Roy), asist. Jano (zelený, Cale Makar) · v presilovke"
+    against = {"kind": "opp_goal", "strength": "PP", "minusFor": [11], "minusLabels": ["Peter (modrý, Cale Makar)"]}
+    assert describe_event(against) == "súper v presilovke · mínus: Peter (modrý, Cale Makar)"
+    fight = {"kind": "fight", "whoLabel": "Michal (žltý, Nathan Roy)", "fightOutcome": "Won", "opponentLabel": "KADRI"}
+    assert describe_event(fight) == "Michal (žltý, Nathan Roy): vyhral (proti KADRI)"
+    assert describe_event({"kind": "opp_goal", "strength": "EV"}) is None
+    assert local_details(against) == {"_strength": "PP", "_minusFor": [11], "_minus": ["Peter (modrý, Cale Makar)"]}
+
+
+def test_events_jsonl_keeps_who_colours_and_minus(tmp_path):
+    import json
+
+    log = RunLog(tmp_path, echo=lambda m: None)
+    log.event(1, {"eventType": "Goal", "isOpponent": True, "goalType": "PowerPlay", "_strength": "PP",
+                  "_minusFor": [11], "_minus": ["Peter (modrý, Cale Makar)"]}, 12.5)
+    row = json.loads((log.dir / "events.jsonl").read_text().splitlines()[0])
+    assert row["strength"] == "PP" and row["minusFor"] == [11] and row["minus"] == ["Peter (modrý, Cale Makar)"]
+
+
+def test_a_fight_without_a_winner_is_kept_in_events_jsonl_at_the_match_end(tmp_path):
+    import json
+
+    runner, client, said = run([BOARD] * 3, tmp_path)
+    assert runner.state == "active"
+    runner.watcher.questions.ask("fight", "Bitka?", b"", {"kind": "fight", "userId": 10, "fightOutcome": None,
+                                                          "whoLabel": "Michal (žltý, Nathan MacKinnon)", "clock": "12:00"})
+    runner._finish()
+    assert not [e for _, e, _ in client.submitted if e["eventType"] == "Fight"]  # no outcome: not written
+    rows = [json.loads(x) for x in (runner.log.dir / "events.jsonl").read_text().splitlines()]
+    fight = next(r for r in rows if r["type"] == "Fight")
+    assert fight["fightOutcome"] is None and fight["who"] == "Michal (žltý, Nathan MacKinnon)"
+    assert any("Bitka bez výsledku" in s for s in said)

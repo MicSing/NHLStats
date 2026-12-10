@@ -183,7 +183,7 @@ def test_ocr_opponent_goal_and_final(tmp_path):
     w, changes = watcher_with(script, tmp_path)
     for _ in script:
         w.tick()
-    assert w.questions.open()[0].suggestion == {"kind": "opp_goal", "clock": "03:10"}
+    assert w.questions.open()[0].suggestion == {"kind": "opp_goal", "clock": "03:10", "strength": "EV"}
     assert changes == [("period", "OT"), ("final", "OT")]
 
 
@@ -348,3 +348,47 @@ def test_fight_names_then_ring_decide_a_won_fight(tmp_path):
     s = q.suggestion
     assert s["userId"] == 10 and s["rosterPlayerId"] == 2 and s["userSure"] and s["fightOutcome"] == "Won"
     assert moments == ["fight"]
+
+
+def test_our_penalty_then_opponent_goal_gives_the_minus_to_the_ring_in_the_box(tmp_path):
+    script = [
+        {"period": "1st", "clock": "15:00", "score": "0 0"},
+        {"period": "1st", "clock": "14:59", "score": "0 0"},
+        {"period": "1st", "clock": "14:58", "score": "0 0", "banner": "MAKAR TRIPPING 2 MIN"},
+        {"period": "1st", "clock": "14:00", "score": "0 0"},
+        {"period": "1st", "clock": "13:50", "score": "0 1"},
+        {"period": "1st", "clock": "13:50", "score": "0 1"},
+    ]
+    w, _ = watcher_with(script, tmp_path)
+    w.user_colors = {11: "green"}
+    for _ in script:
+        w.tick()
+    penalty, goal = w.questions.open()
+    assert penalty.suggestion["kind"] == "penalty" and penalty.suggestion["userId"] == 11
+    assert penalty.suggestion["whoLabel"] == "Peter (zelený, Cale Makar)"
+    assert goal.suggestion["strength"] == "PP" and goal.suggestion["goalType"] == "PowerPlay"
+    assert goal.suggestion["minusFor"] == [11]
+    assert "mínus: Peter (zelený, Cale Makar)" in goal.text
+
+
+def test_opponent_penalty_makes_our_goal_a_power_play_goal(tmp_path):
+    script = [
+        {"period": "2nd", "clock": "10:00", "score": "0 0"},
+        {"period": "2nd", "clock": "9:58", "score": "0 0"},
+        {"period": "2nd", "clock": "9:00", "score": "0 0"},
+        {"period": "2nd", "clock": "8:40", "score": "1 0"},
+        {"period": "2nd", "clock": "8:40", "score": "1 0", "banner": "GOAL MACKINNON  Assist: MAKAR"},
+    ]
+    w, _ = watcher_with(script, tmp_path)
+    w.user_colors = {10: "yellow", 11: "green"}
+    w.tick(), w.tick()
+    w._on_banner("SMITH\nHOOKING 2 MIN", b"")  # (a second banner within seconds isn't read again by the test frames)
+    for _ in script[2:]:
+        w.tick()
+    penalty, goal = w.questions.open()
+    assert penalty.suggestion["kind"] == "opp_penalty" and penalty.suggestion["whoLabel"] == "SMITH"
+    s = goal.suggestion
+    assert s["strength"] == "PP" and s["goalType"] == "PowerPlay"
+    assert s["whoLabel"] == "Michal (žltý, Nathan MacKinnon)"
+    assert s["assistWho"] == ["Peter (zelený, Cale Makar)"]
+    assert "presilovke" in goal.text

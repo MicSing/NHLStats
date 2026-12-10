@@ -17,6 +17,9 @@ NAMED_HUES: dict[str, tuple[tuple[int, int], ...]] = {
     "pink": ((225, 245),),
 }
 
+COLOR_NAMES_SK = {"red": "červený", "orange": "oranžový", "yellow": "žltý", "green": "zelený", "cyan": "tyrkysový",
+                  "blue": "modrý", "pink": "ružový"}
+
 WORK_WIDTH = 919  # rings are searched on a half-size copy of a 1080p frame
 
 
