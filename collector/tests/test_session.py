@@ -119,6 +119,16 @@ def test_make_validates_assists_and_fight():
     assert s.make("Fight", user_id=10, fight_outcome="Draw")["_display"].endswith("nerozhodne")
 
 
+def test_make_keeps_ai_scorer_and_ai_assist_as_roster_players_without_user():
+    s = session()
+    e = s.make("Goal", user_id=None, roster_player_id=4, assists=[{"userId": None, "rosterPlayerId": 2}])
+    assert e["userId"] is None and e["rosterPlayerId"] == 4
+    assert e["assists"] == [{"userId": None, "rosterPlayerId": 2}]
+    assert "(AI)" in e["_display"]
+    # An opponent goal never carries our roster player.
+    assert s.make("Goal", is_opponent=True, roster_player_id=4)["rosterPlayerId"] is None
+
+
 def test_set_period_from_screen_skips_and_never_goes_back():
     s = session()
     e = s.set_period("P2")

@@ -3,10 +3,12 @@ export type ProposalConfidence = 'Low' | 'Medium' | 'High'
 export type FightOutcome = 'Won' | 'Lost' | 'Draw'
 
 export interface ProposalAssist {
-    userId: number
+    /** Null: a computer-controlled (AI) teammate. */
+    userId: number | null
     userName: string | null
     rosterPlayerId: number
     playerName: string | null
+    isAi?: boolean
 }
 
 /** An event suggested by the Collector app; it changes nothing until an admin confirms it. */

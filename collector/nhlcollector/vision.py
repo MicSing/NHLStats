@@ -1412,16 +1412,17 @@ class FrameWatcher:
             if scorer.get("source") == "controlled":
                 s["scorerSource"] = "controlled"
             # One player can be named twice (gamertag and surname): keep each once, never the scorer.
-            s["whoLabel"] = self._who(scorer["userId"], scorer["label"])
+            s["whoLabel"] = self._who_or_ai(scorer)
             assists, labels, who, seen = [], [], [], {scorer["rosterPlayerId"]}
             for n in assist_names:
                 r = self._resolve(n)
                 if r and r["rosterPlayerId"] not in seen:
                     seen.add(r["rosterPlayerId"])
                     labels.append(r["label"])
-                    who.append(self._who(r["userId"], r["label"]))
-                    if r["userId"]:  # an assist counts only for a user seen with that player (ring)
-                        assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
+                    who.append(self._who_or_ai(r))
+                    # A player seen under a user's ring is that user's; under no ring, a computer-controlled
+                    # (AI) teammate: recorded without a user (statistics only).
+                    assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
             s["assists"] = assists[:2]
             s["assistLabels"] = labels[:2]
             s["assistWho"] = who[:2]
@@ -1436,9 +1437,8 @@ class FrameWatcher:
                 if r and r["rosterPlayerId"] not in seen:
                     seen.add(r["rosterPlayerId"])
                     labels.append(r["label"])
-                    who.append(self._who(r["userId"], r["label"]))
-                    if r["userId"]:
-                        assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
+                    who.append(self._who_or_ai(r))
+                    assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
             s.update(assists=assists[:2], assistLabels=labels[:2], assistWho=who[:2])
         return s
 
@@ -1451,12 +1451,18 @@ class FrameWatcher:
             return text + "?"
         name = s.get("scorerLabel") or self._player_name(s.get("rosterPlayerId"))
         kind = {"PP": "náš gól v presilovke", "SH": "náš gól v oslabení"}.get(s.get("strength"), "náš gól")
+        if name and s.get("rosterPlayerId") and not s.get("userId"):
+            name += " (AI)"  # under no user's ring: a computer-controlled teammate
         text = f"Skóre {score}: {kind}" + (f", strelec {name}?" if name else ". Kto skóroval?")
         if s.get("scorerSource") == "controlled":
             text += " (podľa ovládaného hráča)"
         elif s.get("controlledLabel"):
             text += f" Pred gólom bol ovládaný {s['controlledLabel']}."
         return text
+
+    def _who_or_ai(self, r: dict) -> str:
+        """A resolved player: the user who played them, or 'Name (AI)' for a computer-controlled teammate."""
+        return self._who(r["userId"], r["label"]) if r.get("userId") else f"{r['label']} (AI)"
 
     def _who(self, user_id, player_label: str | None = None) -> str:
         """'Michal (žltý, Nathan Roy)': the user, their ring colour and the player, as far as known."""

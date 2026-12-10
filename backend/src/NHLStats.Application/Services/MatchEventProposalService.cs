@@ -187,8 +187,8 @@ public class MatchEventProposalService : IMatchEventProposalService
             else if (e.RosterPlayerId.HasValue && !seasonRosterIds.Contains(e.RosterPlayerId.Value)) error = $"RosterPlayer {e.RosterPlayerId} is not in this season's roster.";
             else if (e.Assists is { Count: > 2 }) error = "At most 2 assists per goal.";
             else if (e.Assists is { Count: > 0 } && (e.EventType != MatchEventType.Goal || e.IsOpponent)) error = "Assists can only be recorded on our goals.";
-            else if (e.Assists?.FirstOrDefault(a => !seasonUserIds.Contains(a.UserId) || !seasonRosterIds.Contains(a.RosterPlayerId)) is { } badAssist)
-                error = $"Assist user {badAssist.UserId} / player {badAssist.RosterPlayerId} is not in this season.";
+            else if (e.Assists?.FirstOrDefault(a => (a.UserId.HasValue && !seasonUserIds.Contains(a.UserId.Value)) || !seasonRosterIds.Contains(a.RosterPlayerId)) is { } badAssist)
+                error = $"Assist user {badAssist.UserId?.ToString() ?? "AI"} / player {badAssist.RosterPlayerId} is not in this season.";
             else if (e.EventType == MatchEventType.Fight && (e.IsOpponent || !e.UserId.HasValue || !e.FightOutcome.HasValue))
                 error = "A fight needs the user who fought and its outcome (Won, Lost, Draw).";
 
@@ -288,7 +288,9 @@ public class MatchEventProposalService : IMatchEventProposalService
             p.EventType, p.IsOpponent, p.EventSubtype, p.GoalType,
             p.UserId, p.UserId.HasValue ? users.GetValueOrDefault(p.UserId.Value) : null,
             p.RosterPlayerId, p.RosterPlayerId.HasValue ? players.GetValueOrDefault(p.RosterPlayerId.Value) : null,
-            AssistsOf(p).Select(a => new ProposalAssistDto(a.UserId, users.GetValueOrDefault(a.UserId), a.RosterPlayerId, players.GetValueOrDefault(a.RosterPlayerId))).ToList(),
+            AssistsOf(p).Select(a => new ProposalAssistDto(
+                a.UserId, a.UserId.HasValue ? users.GetValueOrDefault(a.UserId.Value) : null,
+                a.RosterPlayerId, players.GetValueOrDefault(a.RosterPlayerId), IsAi: !a.UserId.HasValue)).ToList(),
             p.FightOutcome,
             p.Period, p.GameClock, p.Strength, p.Confidence, p.Note, p.MediaRef, p.OccurredAt,
             p.Status, p.MatchEventId, p.CreatedAt, p.ResolvedAt)).ToList();
@@ -297,8 +299,9 @@ public class MatchEventProposalService : IMatchEventProposalService
     private static List<IngestAssistDto> AssistsOf(MatchEventProposal p)
     {
         var list = new List<IngestAssistDto>(2);
-        if (p.Assist1UserId.HasValue && p.Assist1RosterPlayerId.HasValue) list.Add(new(p.Assist1UserId.Value, p.Assist1RosterPlayerId.Value));
-        if (p.Assist2UserId.HasValue && p.Assist2RosterPlayerId.HasValue) list.Add(new(p.Assist2UserId.Value, p.Assist2RosterPlayerId.Value));
+        // A roster player with no user is a computer-controlled (AI) teammate.
+        if (p.Assist1RosterPlayerId.HasValue) list.Add(new(p.Assist1UserId, p.Assist1RosterPlayerId.Value));
+        if (p.Assist2RosterPlayerId.HasValue) list.Add(new(p.Assist2UserId, p.Assist2RosterPlayerId.Value));
         return list;
     }
 
@@ -325,7 +328,8 @@ public class MatchEventProposalService : IMatchEventProposalService
 
         // Apply admin corrections.
         if (dto.IsOpponent.HasValue) p.IsOpponent = dto.IsOpponent.Value;
-        if (dto.ClearUser || p.IsOpponent) { p.UserId = null; p.RosterPlayerId = null; }
+        // Clearing the user keeps a roster player the admin names: a goal by a computer-controlled (AI) teammate.
+        if (dto.ClearUser || p.IsOpponent) { p.UserId = null; p.RosterPlayerId = p.IsOpponent ? null : dto.RosterPlayerId; }
         if (!dto.ClearUser && !p.IsOpponent)
         {
             if (dto.UserId.HasValue) p.UserId = dto.UserId;
@@ -345,15 +349,23 @@ public class MatchEventProposalService : IMatchEventProposalService
         if (p.IsOpponent) { p.Assist1UserId = p.Assist1RosterPlayerId = p.Assist2UserId = p.Assist2RosterPlayerId = null; }
 
         // Check everything that can fail before writing anything, so a refused confirm leaves no partial records.
-        var assistUserMatches = new List<(int userMatchId, int rosterPlayerId)>();
+        // In the proposal's order; a null user match is a computer-controlled (AI) teammate.
+        var assists = new List<(int? userMatchId, int rosterPlayerId)>();
         foreach (var a in p.EventType == MatchEventType.Goal ? AssistsOf(p) : [])
         {
+            if (!a.UserId.HasValue)
+            {
+                if (!await IsInSeasonRosterAsync(p.MatchId, a.RosterPlayerId))
+                    return (null, $"Assist: player {a.RosterPlayerId} is not in this season's roster.", false);
+                assists.Add((null, a.RosterPlayerId));
+                continue;
+            }
             var umId = await _db.UserMatches.Where(um => um.MatchId == p.MatchId && um.UserId == a.UserId)
                 .Select(um => (int?)um.Id).FirstOrDefaultAsync();
             if (umId == null) return (null, $"Assist: user {a.UserId} has no entry in match {p.MatchId}.", false);
             if (!await IsInSeasonRosterAsync(p.MatchId, a.RosterPlayerId))
                 return (null, $"Assist: player {a.RosterPlayerId} is not in this season's roster.", false);
-            assistUserMatches.Add((umId.Value, a.RosterPlayerId));
+            assists.Add((umId.Value, a.RosterPlayerId));
         }
 
         int? matchEventId;
@@ -381,22 +393,35 @@ public class MatchEventProposalService : IMatchEventProposalService
             }
         }
 
-        if (assistUserMatches.Count > 0)
+        if (assists.Count > 0)
         {
             var goalId = matchEventId.HasValue
                 ? await _db.MatchEvents.Where(e => e.Id == matchEventId).Select(e => e.UserMatchGoalId).FirstOrDefaultAsync()
                 : null;
-            foreach (var (userMatchId, rosterPlayerId) in assistUserMatches)
+            var now = DateTime.UtcNow;
+            for (var i = 0; i < assists.Count; i++)
             {
-                _db.UserMatchAssists.Add(new UserMatchAssist
-                {
-                    UserMatchId = userMatchId,
-                    RosterPlayerId = rosterPlayerId,
-                    UserMatchGoalId = goalId,
-                    MatchEventId = matchEventId,
-                    MatchEventProposalId = p.Id,
-                    CreatedAt = DateTime.UtcNow
-                });
+                var (userMatchId, rosterPlayerId) = assists[i];
+                var createdAt = now.AddTicks(i); // keeps the assists' order (first, second)
+                if (userMatchId.HasValue)
+                    _db.UserMatchAssists.Add(new UserMatchAssist
+                    {
+                        UserMatchId = userMatchId.Value,
+                        RosterPlayerId = rosterPlayerId,
+                        UserMatchGoalId = goalId,
+                        MatchEventId = matchEventId,
+                        MatchEventProposalId = p.Id,
+                        CreatedAt = createdAt
+                    });
+                else // statistics only, no user credited
+                    _db.MatchAiAssists.Add(new MatchAiAssist
+                    {
+                        MatchId = p.MatchId,
+                        RosterPlayerId = rosterPlayerId,
+                        MatchEventId = matchEventId,
+                        MatchEventProposalId = p.Id,
+                        CreatedAt = createdAt
+                    });
             }
         }
 
@@ -524,9 +549,21 @@ public class MatchEventProposalService : IMatchEventProposalService
                 .OrderByDescending(e => e.Id).Select(e => (int?)e.Id).FirstOrDefaultAsync(), null);
         }
 
+        // Our goal with a roster player but no user: scored by a computer-controlled (AI) teammate.
+        var aiScorer = p.EventType is MatchEventType.Goal or MatchEventType.ShootoutGoal && !p.IsOpponent && !p.UserId.HasValue
+            ? p.RosterPlayerId : null;
+        if (aiScorer.HasValue && !await IsInSeasonRosterAsync(p.MatchId, aiScorer.Value))
+            return (null, $"RosterPlayer {aiScorer} is not in this season's roster.");
+
         var (evt, eventError) = await _matchEventService.AddEventAsync(
             p.MatchId, new CreateTeamMatchEventDto(p.EventType, p.IsOpponent, p.EventSubtype));
         if (eventError != null) return (null, eventError);
+        if (aiScorer.HasValue)
+        {
+            var entity = await _db.MatchEvents.FindAsync(evt!.Id);
+            entity!.AiRosterPlayerId = aiScorer;
+            await _db.SaveChangesAsync();
+        }
         return (evt!.Id, null);
     }
 }

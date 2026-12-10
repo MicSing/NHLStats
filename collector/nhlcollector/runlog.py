@@ -86,7 +86,8 @@ class RunLog:
                "period": event.get("period"), "clock": event.get("gameClock"), "display": event.get("_display"),
                "fightOutcome": event.get("fightOutcome"), "confidence": event.get("confidence"),
                "clientEventId": event.get("clientEventId"), "userId": event.get("userId"),
-               "assists": [a.get("userId") for a in event.get("assists") or []] or None}
+               "assists": [a.get("userId") for a in event.get("assists") or []] or None,  # None: an AI teammate
+               "rosterPlayerId": event.get("rosterPlayerId")}
         # Who with the ring colour, the strength, the minus (local facts, see runner.local_details).
         row.update({k[1:]: v for k, v in event.items() if k in LOCAL_KEYS})
         with self._lock, open(self.dir / "events.jsonl", "a", encoding="utf-8") as f:

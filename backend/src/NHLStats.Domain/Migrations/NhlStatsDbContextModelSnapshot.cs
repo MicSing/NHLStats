@@ -322,6 +322,40 @@ namespace NHLStats.Domain.Migrations
                     b.ToTable("Matches");
                 });
 
+            modelBuilder.Entity("NHLStats.Domain.Entities.MatchAiAssist", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("MatchEventId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MatchEventProposalId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MatchId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RosterPlayerId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MatchEventId");
+
+                    b.HasIndex("MatchId");
+
+                    b.HasIndex("RosterPlayerId");
+
+                    b.ToTable("MatchAiAssists");
+                });
+
             modelBuilder.Entity("NHLStats.Domain.Entities.MatchEvent", b =>
                 {
                     b.Property<int>("Id")
@@ -329,6 +363,9 @@ namespace NHLStats.Domain.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AiRosterPlayerId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -365,6 +402,8 @@ namespace NHLStats.Domain.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AiRosterPlayerId");
 
                     b.HasIndex("UserMatchGoalId");
 
@@ -1690,8 +1729,32 @@ namespace NHLStats.Domain.Migrations
                     b.Navigation("Season");
                 });
 
+            modelBuilder.Entity("NHLStats.Domain.Entities.MatchAiAssist", b =>
+                {
+                    b.HasOne("NHLStats.Domain.Entities.Match", "Match")
+                        .WithMany()
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("NHLStats.Domain.Entities.RosterPlayer", "RosterPlayer")
+                        .WithMany()
+                        .HasForeignKey("RosterPlayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Match");
+
+                    b.Navigation("RosterPlayer");
+                });
+
             modelBuilder.Entity("NHLStats.Domain.Entities.MatchEvent", b =>
                 {
+                    b.HasOne("NHLStats.Domain.Entities.RosterPlayer", "AiRosterPlayer")
+                        .WithMany()
+                        .HasForeignKey("AiRosterPlayerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("NHLStats.Domain.Entities.Match", "Match")
                         .WithMany("Events")
                         .HasForeignKey("MatchId")
@@ -1712,6 +1775,8 @@ namespace NHLStats.Domain.Migrations
                         .WithMany()
                         .HasForeignKey("UserMatchPointId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AiRosterPlayer");
 
                     b.Navigation("Match");
 

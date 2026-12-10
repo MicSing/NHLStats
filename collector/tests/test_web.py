@@ -16,7 +16,8 @@ CTX = {
     "match": {"id": 5, "matchNumber": 3, "homeTeamShortName": "COL", "awayTeamShortName": "DAL"},
     "hostedIsHome": True,
     "users": [{"userId": 10, "name": "Michal", "position": "C"}],
-    "roster": [{"rosterPlayerId": 4, "firstName": "Nazem", "surname": "Kadri", "position": "C"}],
+    "roster": [{"rosterPlayerId": 4, "firstName": "Nazem", "surname": "Kadri", "position": "C"},
+               {"rosterPlayerId": 2, "firstName": "Mackenzie", "surname": "Blackwood", "position": "G"}],
 }
 
 
@@ -115,3 +116,13 @@ def test_answer_goal_with_assist_and_fight(web):
     q = questions.ask("manual", "?", None)
     status, _ = call(base, f"/api/questions/{q.id}/answer", {"kind": "fight", "userId": 10, "fightOutcome": "Won"})
     assert status == 200 and submitted[-1]["eventType"] == "Fight" and submitted[-1]["fightOutcome"] == "Won"
+
+
+def test_answer_goal_by_ai_with_ai_assist(web):
+    base, submitted, questions = web
+    q = questions.ask("manual", "?", None)
+    status, _ = call(base, f"/api/questions/{q.id}/answer", {"kind": "goal", "userId": None, "rosterPlayerId": 4,
+                                                             "assists": [{"userId": None, "rosterPlayerId": 2}]})
+    assert status == 200
+    assert submitted[-1]["userId"] is None and submitted[-1]["rosterPlayerId"] == 4
+    assert submitted[-1]["assists"] == [{"userId": None, "rosterPlayerId": 2}]

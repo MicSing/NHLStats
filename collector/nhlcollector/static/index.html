@@ -357,7 +357,7 @@ function buildCard(q) {
   if (q.suggestion) {
     const g = $('.guess', el);
     g.hidden = false;
-    g.textContent = 'Predvyplnené podľa obrazu' + (sug.kind === 'goal' && sug.userId === null && sug.rosterPlayerId ? ' (používateľa nepoznám, vyber ho)' : '') + '. Skontroluj a ulož.';
+    g.textContent = 'Predvyplnené podľa obrazu' + (sug.kind === 'goal' && sug.userId === null && sug.rosterPlayerId ? ' (hráč bez krúžku: počítač/AI, alebo vyber používateľa)' : '') + '. Skontroluj a ulož.';
   }
   $('.when', el).textContent = new Date(q.createdAt * 1000).toLocaleTimeString('sk-SK');
   const img = $('img', el);
@@ -383,15 +383,18 @@ function buildCard(q) {
       }
     }
     const user = state.users.find(u => u.userId === f.userId);
-    const showPlayers = own && !!user;
+    // "Neznámy / počítač" on a goal: optionally pick the computer-controlled (AI) player who scored.
+    const aiScorer = own && f.userId === null && (f.kind === 'goal' || f.kind === 'so_goal');
+    const showPlayers = (own && !!user) || aiScorer;
     $('.pl', el).hidden = $('.search', el).hidden = $('.players', el).hidden = !showPlayers;
     if (showPlayers) {
       const box = $('.players', el); box.innerHTML = '';
       for (const p of playersFor(user, f.search).slice(0, 40)) {
         const b = document.createElement('button');
-        b.textContent = `${p.surname} ${p.firstName[0]}.` + (p.position ? ` · ${p.position}` : '');
+        b.textContent = `${p.surname} ${p.firstName[0]}.` + (p.position ? ` · ${p.position}` : '') + (aiScorer ? ' (AI)' : '');
         b.className = f.rosterPlayerId === p.rosterPlayerId ? 'sel' : '';
-        b.onclick = () => { f.rosterPlayerId = p.rosterPlayerId; paint(); };
+        // An AI scorer is optional: a second click clears it.
+        b.onclick = () => { f.rosterPlayerId = aiScorer && f.rosterPlayerId === p.rosterPlayerId ? null : p.rosterPlayerId; paint(); };
         box.appendChild(b);
       }
     }
@@ -404,16 +407,23 @@ function buildCard(q) {
       el.querySelectorAll('.a-row').forEach(row => {
         const a = f.assists[+row.dataset.i];
         const us = $('.a-user', row), ps = $('.a-player', row);
-        us.innerHTML = '<option value="">– nikto –</option>' + state.users.map(u => `<option value="${u.userId}" ${a.userId === u.userId ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
+        // userId null: a computer-controlled (AI) teammate's assist (statistics only).
+        const isAi = a.userId === null && !!a.rosterPlayerId || a.ai;
+        us.innerHTML = '<option value="">– nikto –</option>' + state.users.map(u => `<option value="${u.userId}" ${a.userId === u.userId ? 'selected' : ''}>${esc(u.name)}</option>`).join('')
+          + `<option value="ai" ${isAi ? 'selected' : ''}>počítač (AI)</option>`;
         const au = state.users.find(u => u.userId === a.userId);
-        ps.hidden = !au;
-        ps.innerHTML = '<option value="">hráč…</option>' + (au ? playersFor(au, '').map(p => `<option value="${p.rosterPlayerId}" ${a.rosterPlayerId === p.rosterPlayerId ? 'selected' : ''}>${esc(p.surname)} ${esc(p.firstName[0])}.${p.position ? ' · ' + esc(p.position) : ''}</option>`).join('') : '');
-        us.onchange = () => { a.userId = us.value ? +us.value : undefined; a.rosterPlayerId = undefined; paint(); };
+        ps.hidden = !au && !isAi;
+        ps.innerHTML = '<option value="">hráč…</option>' + (au || isAi ? playersFor(au, '').map(p => `<option value="${p.rosterPlayerId}" ${a.rosterPlayerId === p.rosterPlayerId ? 'selected' : ''}>${esc(p.surname)} ${esc(p.firstName[0])}.${p.position ? ' · ' + esc(p.position) : ''}</option>`).join('') : '');
+        us.onchange = () => {
+          a.ai = us.value === 'ai';
+          a.userId = a.ai ? null : us.value ? +us.value : undefined;
+          a.rosterPlayerId = undefined; paint();
+        };
         ps.onchange = () => { a.rosterPlayerId = ps.value ? +ps.value : undefined; paint(); };
       });
     }
     $('.gtypes', el).querySelectorAll('button').forEach(b => b.className = b.dataset.gt === f.goalType ? 'sel' : '');
-    const assistIncomplete = f.kind === 'goal' && f.assists.some(a => a.userId && !a.rosterPlayerId);
+    const assistIncomplete = f.kind === 'goal' && f.assists.some(a => (a.userId || a.ai) && !a.rosterPlayerId);
     $('.save', el).disabled = isFight
       ? (!f.userId || !f.outcome)
       : (own && (f.userId === undefined || (f.userId !== null && !f.rosterPlayerId))) || assistIncomplete;
@@ -431,7 +441,9 @@ function buildCard(q) {
       await api(`/api/questions/${q.id}/answer`, {
         kind: f.kind, userId: f.userId ?? null, rosterPlayerId: f.rosterPlayerId,
         goalType: f.goalType || null, clock: f.clock.trim() || null,
-        fightOutcome: f.outcome, assists: f.kind === 'goal' ? f.assists.filter(a => a.userId && a.rosterPlayerId) : [],
+        fightOutcome: f.outcome,
+        assists: f.kind === 'goal' ? f.assists.filter(a => a.rosterPlayerId && (a.userId || a.userId === null))
+          .map(a => ({ userId: a.userId ?? null, rosterPlayerId: a.rosterPlayerId })) : [],
       });
       openForms.delete(q.id); refresh();
     } catch (e) { err.textContent = e.message; }

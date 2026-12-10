@@ -39,8 +39,11 @@ public record IngestMatchContextDto(
 
 // ─── Event proposals ─────────────────────────────────────────────────────────
 
-/// <summary>An assist on a goal by a user's roster player.</summary>
-public record IngestAssistDto(int UserId, int RosterPlayerId);
+/// <summary>
+/// An assist on a goal by a roster player. <paramref name="UserId"/> is the user who played them;
+/// null means a computer-controlled (AI) teammate (statistics only, no user is credited).
+/// </summary>
+public record IngestAssistDto(int? UserId, int RosterPlayerId);
 
 public record IngestEventDto(
     string ClientEventId,
@@ -75,7 +78,8 @@ public record IngestEventResultDto(
     bool Applied = false,
     string? ApplyError = null);
 
-public record ProposalAssistDto(int UserId, string? UserName, int RosterPlayerId, string? PlayerName);
+/// <param name="IsAi">No user played the assisting player: a computer-controlled teammate.</param>
+public record ProposalAssistDto(int? UserId, string? UserName, int RosterPlayerId, string? PlayerName, bool IsAi = false);
 
 public record MatchEventProposalDto(
     int Id,
@@ -106,7 +110,8 @@ public record MatchEventProposalDto(
 
 /// <summary>
 /// Optional corrections an admin applies while confirming. A null field keeps the proposed value;
-/// set <see cref="ClearUser"/> to confirm a goal/penalty as unattributed (e.g. a computer-controlled player).
+/// set <see cref="ClearUser"/> to confirm a goal/penalty as unattributed (a computer-controlled player); with
+/// <see cref="RosterPlayerId"/> a goal is kept as that AI teammate's goal.
 /// </summary>
 public record ConfirmProposalDto(
     int? UserId = null,

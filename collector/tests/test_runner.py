@@ -112,9 +112,10 @@ def test_matching_teams_start_the_match_and_goals_are_written_automatically(tmp_
     goals = [e for _, e, _ in client.submitted if e["eventType"] == "Goal"]
     assert len(goals) == 1
     goal = goals[0]
-    # No ring was seen with MacKinnon, so no user is guessed (not by position either): the goal is
-    # written without a player and the names stay in the summary for the person checking it.
-    assert goal["userId"] is None and goal["rosterPlayerId"] is None
+    # No ring was seen with MacKinnon or Makar, so no user is guessed (not by position either): they are
+    # computer-controlled teammates, the goal and the assist are written as AI (player, no user).
+    assert goal["userId"] is None and goal["rosterPlayerId"] == 1
+    assert goal["assists"] == [{"userId": None, "rosterPlayerId": 2}]
     assert goal["gameClock"] == "14:58" and goal["confidence"] == "Low"
     summary_line = next(s for s in said if "Gól" in s and "✓" in s)
     assert "Nathan MacKinnon" in summary_line and "Cale Makar" in summary_line

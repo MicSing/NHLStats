@@ -353,7 +353,7 @@ class MatchRunner:
                 self.watcher.questions.resolve(q.id, "dismissed", str(exc))
                 return
             s = {**{"kind": s.get("kind")}, **{k: s[k] for k in ("scorerLabel", "assistLabels") if k in s}}
-        if s.get("scorerLabel") and not event.get("userId"):
+        if s.get("scorerLabel") and not event.get("userId") and not event.get("rosterPlayerId"):
             # Who scored is known, but not whose ring: keep the names for the person checking it.
             event["_display"] = ("strelec bez používateľa (krúžok ho nevidel): " + s["scorerLabel"]
                                  + (", asist. " + ", ".join(s["assistLabels"]) if s.get("assistLabels") else ""))

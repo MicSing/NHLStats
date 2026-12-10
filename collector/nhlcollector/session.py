@@ -214,18 +214,22 @@ class MatchSession:
             player = next((p for p in self.roster if p["rosterPlayerId"] == roster_player_id), None)
             if player is None and not is_fight:
                 raise CommandError("Vyber aj hráča zo súpisky.")
+        elif not is_opponent and roster_player_id is not None and event_type in ("Goal", "ShootoutGoal"):
+            # Our goal by a roster player no user played: a computer-controlled (AI) teammate.
+            player = next((p for p in self.roster if p["rosterPlayerId"] == roster_player_id), None)
 
         clean_assists: list[dict] = []
         names: list[str] = []
         for a in assists or []:
             if event_type != "Goal" or is_opponent:
                 raise CommandError("Asistencie sa zapisujú iba k nášmu gólu.")
-            au = self._user(a.get("userId"))
+            # No user: a computer-controlled (AI) teammate's assist (statistics only).
+            au = self._user(a.get("userId")) if a.get("userId") is not None else None
             ap = next((p for p in self.roster if p["rosterPlayerId"] == a.get("rosterPlayerId")), None)
             if ap is None:
                 raise CommandError("Pri asistencii vyber aj hráča.")
-            clean_assists.append({"userId": au["userId"], "rosterPlayerId": ap["rosterPlayerId"]})
-            names.append(f"{au['name']} ({ap['surname']})")
+            clean_assists.append({"userId": au["userId"] if au else None, "rosterPlayerId": ap["rosterPlayerId"]})
+            names.append(f"{au['name']} ({ap['surname']})" if au else f"{ap['firstName']} {ap['surname']} (AI)")
         if len(clean_assists) > 2:
             raise CommandError("Najviac 2 asistencie.")
 
@@ -237,7 +241,8 @@ class MatchSession:
         if is_fight:
             event["fightOutcome"] = fight_outcome
         who = (f"{user['name']} ({player['firstName']} {player['surname']})" if user and player
-               else user["name"] if user else None if is_opponent else "neznámy hráč")
+               else user["name"] if user else None if is_opponent
+               else f"{player['firstName']} {player['surname']} (AI)" if player else "neznámy hráč")
         if is_fight:
             who = f"{who}: {FIGHT_LABELS[fight_outcome]}"
         if names:

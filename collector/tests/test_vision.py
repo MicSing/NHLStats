@@ -171,6 +171,42 @@ def test_ocr_score_change_suggests_scorer_and_assist_from_banner(tmp_path):
     assert "MacKinnon" in q.text
 
 
+def test_assist_by_player_under_no_ring_is_an_ai_assist(tmp_path):
+    # Only MacKinnon was seen under a ring: Makar is a computer-controlled teammate.
+    script = [
+        {"period": "1st", "clock": "15:00", "score": "0 0"},
+        {"period": "1st", "clock": "14:59", "score": "0 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0", "banner": "GOAL MACKINNON  Assist: MAKAR"},
+    ]
+    w, _ = watcher_with(script, tmp_path, seen={10: 1})
+    for _ in script:
+        w.tick()
+    s = w.questions.open()[0].suggestion
+    assert s["userId"] == 10 and s["rosterPlayerId"] == 1
+    assert s["assists"] == [{"userId": None, "rosterPlayerId": 2}]
+    assert s["assistWho"] == ["Cale Makar (AI)"]
+
+
+def test_goal_by_player_under_no_ring_is_an_ai_goal(tmp_path):
+    # Only Makar was seen under a ring: MacKinnon is a computer-controlled teammate.
+    script = [
+        {"period": "1st", "clock": "15:00", "score": "0 0"},
+        {"period": "1st", "clock": "14:59", "score": "0 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0"},
+        {"period": "1st", "clock": "14:58", "score": "1 0", "banner": "GOAL MACKINNON  Assist: MAKAR"},
+    ]
+    w, _ = watcher_with(script, tmp_path, seen={11: 2})
+    for _ in script:
+        w.tick()
+    q = w.questions.open()[0]
+    s = q.suggestion
+    assert s["userId"] is None and s["rosterPlayerId"] == 1
+    assert s["whoLabel"] == "Nathan MacKinnon (AI)"
+    assert s["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
+    assert "(AI)" in q.text
+
+
 def test_ocr_opponent_goal_and_final(tmp_path):
     script = [
         {"period": "OT", "clock": "4:00", "score": "2 2"},
