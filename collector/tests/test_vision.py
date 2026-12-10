@@ -815,3 +815,46 @@ def test_a_worse_later_read_of_the_goal_banner_does_not_hide_the_scorer(tmp_path
     for _ in script:
         w.tick()
     assert w.questions.open()[0].suggestion["rosterPlayerId"] == 1
+
+
+def test_our_penalty_gets_the_player_from_the_penalty_screens(tmp_path):
+    roster = [{"rosterPlayerId": 73, "firstName": "Nazem", "surname": "Kadri"},
+              {"rosterPlayerId": 6, "firstName": "Brock", "surname": "Nelson"}]
+    users = [{"userId": 2, "name": "Janko", "color": "yellow"}]
+    board = {"period": "2nd", "score": "1 0"}
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_bottom": "POWER PLAY 2:00"}] * 2 \
+        + [{"period": "2nd", "card": "ae KADR coLoRAPO"}, {"period": "2nd", "card": "TRI pPi 3:52 NAZEM"}]
+    w, _ = watcher_with(script, tmp_path, seen=None)
+    w.context = {"users": users, "roster": roster, "hostedIsHome": True}
+    w.user_colors = {2: "yellow"}
+    w.user_players = {2: {"rosterPlayerId": 73, "label": "Nazem Kadri", "at": 0.0}}
+    for _ in script:
+        w.tick()
+    s = w.questions.open()[0].suggestion
+    assert s["kind"] == "penalty" and s["rosterPlayerId"] == 73 and s["userId"] == 2
+
+
+def test_five_on_three_during_a_power_play_is_a_second_penalty(tmp_path):
+    board = {"period": "2nd", "score": "2 0"}
+    script = [{**board, "clock": "18:50"}] + [{**board, "clock": "18:43", "pp_top": "POWER PLAY 2:00"}] * 3 \
+        + [{**board, "clock": f"18:{30 - i:02d}", "pp_top": f"POWER PLAY 1:{45 - i:02d}"} for i in range(5)] \
+        + [{**board, "clock": "17:45", "pp_top": "5ON3 1:02"}] * 3
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    assert [q.suggestion["kind"] for q in w.questions.open()] == ["opp_penalty", "opp_penalty"]
+
+
+def test_end_screen_with_a_misread_digit_ends_the_match_without_a_goal(tmp_path):
+    script = [{"period": "3rd", "clock": f"00:{40 - i:02d}", "score": "5 1"} for i in range(4)] \
+        + [{"pause": "TENO OF GAME NYR 6 -COL1"}]
+    w, changes = watcher_with(script, tmp_path)
+    w.context = {**CTX, "match": {"homeTeamShortName": "COL", "awayTeamShortName": "NYR"}}
+    w.home_first = False
+    for _ in script:
+        w.tick()
+    assert ("final", "P3") in changes
+    assert w.game.score == (5, 1) and w.questions.open() == []

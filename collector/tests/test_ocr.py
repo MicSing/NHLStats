@@ -159,6 +159,7 @@ def test_parse_clock_last_minute_with_tenths():
     assert parse_clock("21.4\n") == "00:21"
     assert parse_clock(":29.3") == "00:29"
     assert parse_clock("0.4") == "00:00"
+    assert parse_clock("91.2") is None  # no minute has 91 seconds
     assert parse_clock("12:34") == "12:34"
     assert parse_clock("1234") == "12:34"
 
@@ -223,3 +224,8 @@ def test_parallel_reader_reads_prefetched_regions_at_once_with_the_same_results(
     # not prefetched, or another frame: read right away
     assert r.read(Image.new("RGB", (64, 64)), regions[0], "line") == "period:line"
     r.close()
+
+
+def test_parse_five_on_three_strip():
+    assert parse_strip("5ON3 1:02") == ("pp2", 62)
+    assert parse_strip("5 ON 3 1:45") == ("pp2", 105)

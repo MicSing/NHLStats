@@ -272,6 +272,7 @@ class FrameWatcher:
         self._panel_rereads: list[float] = []
         self._card_until = 0.0  # look for the goal card over the scorer until then
         self._banner_burst_until = 0.0  # read the banner on every frame until then (the assists banner)
+        self._penalty_card: tuple[int, float] | None = None  # (question, until): look for the penalised player
         self._fight_reread_at: float | None = None
         # Automatic calibration of the scoreboard regions (autocal.py) when the clock or the score stop reading.
         self.autocal = True
@@ -526,6 +527,8 @@ class FrameWatcher:
                 self._card_until = now + 12  # the big GOAL banner: the card over the scorer comes now
         if now < self._card_until:
             self._look_for_goal_card(image, now)
+        if self._penalty_card and now < self._penalty_card[1]:
+            self._look_for_penalty_name(image)
 
         self._ticks += 1
         if self.user_colors and self._ticks % self.ring_every == 1 % self.ring_every:
@@ -660,8 +663,18 @@ class FrameWatcher:
         else:
             return  # another match's header
         score = (home_score, away_score) if self.home_first else (away_score, home_score)
-        if once and not (p["period"] == "FINAL" and score == self.game.score):
-            self._pause_done = None  # read once: only an end screen that agrees with the count is enough
+        if p["period"] == "FINAL":
+            # The end screen of this match (its teams): the match is over. Its digits misread like any (5 as 6),
+            # so it adds no goals; a different score is only noted.
+            if self.on_note:
+                self.on_note(f"  Koniec zápasu podľa obrazovky: {a} {sa} – {b} {sb}.")
+            changes = self.game.checkpoint("FINAL", True, None)
+            if self.game.score is not None and score != self.game.score:
+                changes.append(("mismatch", (self.game.score, score)))
+            self._dispatch(changes, frame)
+            return
+        if once:
+            self._pause_done = None  # a pause header counts when read the same twice
             return
         if self.on_note:
             what = "prestávky" if p["intermission"] else "pauzy"
@@ -693,11 +706,22 @@ class FrameWatcher:
         now = self.now()
         for row in ("top", "bottom"):
             parsed = parse_strip(raw.get(row))
-            st = self._pp_rows.setdefault(row, {"active": False, "reads": 0, "seen": -1e9, "times": []})
-            if not parsed or parsed[0] != "pp":
+            st = self._pp_rows.setdefault(row, {"active": False, "reads": 0, "seen": -1e9, "times": [], "double": 0})
+            if not parsed or parsed[0] not in ("pp", "pp2"):
                 if st["active"] and now - st["seen"] > PP_GONE:
-                    st.update(active=False, reads=0, times=[])
+                    st.update(active=False, reads=0, times=[], double=0)
                 continue
+            if parsed[0] == "pp2":
+                # 5 on 3: the other team took a second penalty. Read twice, counted once per 5-on-3.
+                st["double"] = st.get("double", 0) + 1
+                if st["double"] == 2:
+                    if not st["active"]:
+                        st.update(active=True, times=[])
+                        self._count_strip_penalty(row, None, frame)  # both at once: the first one too
+                    self._count_strip_penalty(row, None, frame)
+                st["seen"] = now
+                continue
+            st["double"] = 0 if st.get("double", 0) < 2 else st["double"]
             secs = parsed[1] if parsed[1] is not None and parsed[1] <= 300 else None
             gap = now - st["seen"]
             st["seen"] = now
@@ -745,6 +769,9 @@ class FrameWatcher:
             self.strength.add(ours=ours, user_id=None, label=s["whoLabel"], at=at, minutes=minutes)
         q = self._ask("penalty", self._penalty_text(s), frame, s)
         self._last_penalty = (q.id, now, "strip")
+        if ours or s.get("sideUnknown"):
+            # The penalised player is shown next: on the boards, a full-screen card, at the penalty box.
+            self._penalty_card = (q.id, now + 25)
 
     @staticmethod
     def _penalty_text(s: dict) -> str:
@@ -864,6 +891,46 @@ class FrameWatcher:
                                     "clock": self.game.clock, "card": True})
         if self.on_note:
             self.on_note(f"  Karta gólu nad hráčom: {player_label(players[0])}.")
+
+    def _look_for_penalty_name(self, image) -> None:
+        """
+        After our penalty EA NHL names the player ('TRIPPING 91 N. KADRI' on the boards, a 'NAZEM KADRI C91'
+        card, 'PENALTY TRIPPING NAZEM KADRI 2:00' at the box). The whole frame is read; a word that is the
+        only roster player's surname (or its start, four letters or more) or first name names him.
+        """
+        import re
+
+        from .ocr import _key
+
+        qid = self._penalty_card[0]
+        q = self.questions.get(qid)
+        if q is None or q.status != "open":
+            self._penalty_card = None
+            return
+        text = self.reader.read(image, Region("card", "", 0.0, 0.0, 1.0, 1.0), "card") or ""
+        roster = self.context.get("roster", [])
+        player = None
+        for word in re.findall(r"[A-Z][A-Z'’\-]{3,}", text.upper()):
+            k = _key(word)
+            by_surname = {p["rosterPlayerId"]: p for p in roster if _key(p["surname"]).startswith(k)}
+            by_first = {p["rosterPlayerId"]: p for p in roster if _key(p.get("firstName") or "") == k}
+            for found in (by_surname, by_first):
+                if len(found) == 1:
+                    player = next(iter(found.values()))
+                    break
+            if player:
+                break
+        if not player:
+            return
+        self._penalty_card = None
+        r = self._resolve(player["surname"]) or {}
+        s = {**q.suggestion, "kind": "penalty", "rosterPlayerId": player["rosterPlayerId"], "userId": r.get("userId"),
+             "userSure": bool(r.get("userId")), "whoLabel": self._who(r.get("userId"), player_label(player))}
+        if s.get("sideUnknown"):
+            s = {k: v for k, v in s.items() if k not in ("sideUnknown", "homeScored", "alt")}  # a name on our roster: ours
+        self.questions.suggest(qid, s, self._penalty_text(s))
+        if self.on_note:
+            self.on_note(f"  Trest dostal: {s['whoLabel']}.")
 
     # ─── line panel ───────────────────────────────────────────────────────
 
