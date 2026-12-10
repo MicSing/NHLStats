@@ -28,7 +28,10 @@ def parse_fight_names(text: str | None) -> list[str]:
         return []
     upper = fold(text).upper()
     # The line-change panels (team, three skaters, 'FWD 1' / 'DEF 2') sit in the same corners.
-    if re.search(r"\b(FWD|DEF|LINE|PP|PK)\s*\d", upper):
+    if re.search(r"\b(FWD|DEF|LINE|PP[FD]?|PK[FD]?)\s*\d", upper):
+        return []
+    # Panel names are written 'J. DRURY' (initial, dot, surname); a part of the panel can be all that reads.
+    if re.search(r"\b[A-Z]\s*\.\s*[A-Z'’]{3,}", upper):
         return []
     names = []
     for word in re.findall(r"[^\W\d_][^\W\d_'.-]{2,}", upper):

@@ -183,7 +183,7 @@ def test_ocr_opponent_goal_and_final(tmp_path):
     w, changes = watcher_with(script, tmp_path)
     for _ in script:
         w.tick()
-    assert w.questions.open()[0].suggestion == {"kind": "opp_goal", "clock": "03:10", "strength": "EV"}
+    assert w.questions.open()[0].suggestion == {"kind": "opp_goal", "clock": "03:10", "strength": "EV", "periodLabel": "OT"}
     assert changes == [("period", "OT"), ("final", "OT")]
 
 
@@ -401,6 +401,8 @@ def test_offline_learns_the_player_under_a_ring_and_our_team_from_his_goal(tmp_p
         {"period": "1st", "clock": "10:00", "score": "0 0", "tag:green": "X ROY"},
         {"period": "1st", "clock": "09:59", "score": "0 0", "tag:green": "X ROY"},
         {"period": "1st", "clock": "09:58", "score": "0 0", "tag:green": "X ROY"},
+        {"period": "1st", "clock": "09:57", "score": "0 0", "tag:green": "X ROY"},
+        {"period": "1st", "clock": "09:56", "score": "0 0", "tag:green": "X ROY"},
         {"period": "1st", "clock": "09:50", "score": None, "banner": "ROY\nGOAL[3]"},
         {"period": "1st", "clock": "09:50", "score": "0 1"},
         {"period": "1st", "clock": "09:50", "score": "0 1"},
@@ -429,3 +431,294 @@ def test_offline_learns_the_player_under_a_ring_and_our_team_from_his_goal(tmp_p
     q = w.questions.open()[0]
     assert q.suggestion["kind"] == "goal" and q.suggestion["userId"] == 4
     assert q.suggestion["whoLabel"] == "zelený (Roy)"
+
+
+def test_pause_screen_numbers_are_not_a_goal_when_the_team_rows_are_gone(tmp_path):
+    board = {"period": "1st", "teams": "COL VAN"}
+    script = [{**board, "clock": f"10:{59 - i:02d}", "score": "3 1"} for i in range(6)] \
+        + [{"period": "1st", "clock": "02:10", "score": "4 1", "teams": "VAN SS"}] * 4 \
+        + [{**board, "clock": "10:50", "score": "3 1"}] * 2
+    w, _ = watcher_with(script, tmp_path)
+    w.on_teams = lambda teams, period: None
+    w.teams_every = 1
+    w.context = {**CTX, "match": {"homeTeamShortName": "VAN", "awayTeamShortName": "COL"}}
+    for _ in script:
+        w.tick()
+    assert w.questions.open() == []
+    assert w.game.score == (3, 1)
+
+
+def test_goal_banner_from_before_the_replay_still_names_the_scorer(tmp_path):
+    # The banner shows, then a minute of celebration and replays (no scoreboard), then the new score.
+    script = [{"period": "1st", "clock": "11:30", "score": "1 1"}, {"period": "1st", "clock": "11:23", "score": "1 1"},
+              {"period": "1st", "clock": "11:23", "score": "1 1", "banner": "GOAL MACKINNON  Assist: MAKAR"}] \
+        + [{"period": "1st"}] * 55 \
+        + [{"period": "1st", "clock": "11:23", "score": "2 1"}] * 2
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]  # one second of video per frame
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    q = w.questions.open()[0]
+    assert q.suggestion["rosterPlayerId"] == 1 and q.suggestion["userId"] == 10
+
+
+def ring_watcher(tags, tmp_path):
+    """Offline watcher with one green ring on every frame, its name tag read as `tags` say."""
+    script = [{"period": "1st", "clock": f"10:{59 - i % 60:02d}", "score": "0 0", "tag:green": t}
+              for i, t in enumerate(tags)]
+    frames = []
+    for i, step in enumerate(script):
+        img = Image.open(io.BytesIO(frame_for(step, i)))
+        ImageDraw.Draw(img).rectangle((110, 70, 200, 125), fill=(225, 228, 232))
+        ImageDraw.Draw(img).ellipse((140, 90, 165, 100), outline=(40, 200, 60), width=1)
+        frames.append(jpeg(img))
+    it = iter(frames)
+    w = FrameWatcher(lambda: next(it), RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader(script))
+    w.context = {"match": {"homeTeamShortName": "COL", "awayTeamShortName": "VAN"}, "hostedIsHome": True,
+                 "hostedKnown": False, "learnRoster": True, "roster": [],
+                 "users": [{"userId": 4, "name": "zelený", "color": "green"}]}
+    w.user_colors = {4: "green"}
+    w.ring_every = 1
+    for _ in script:
+        w.tick()
+    return w
+
+
+def test_ring_names_cut_short_or_misread_are_the_same_player(tmp_path):
+    w = ring_watcher(["X LEHKONEN"] * 3 + ["LEHK"] * 3 + ["X EHKONEN"] * 3 + ["LEHKONFN"] * 3, tmp_path)
+    assert [p["surname"] for p in w.context["roster"]] == ["Lehkonen"]
+
+
+def test_a_longer_read_of_a_learnt_name_completes_it(tmp_path):
+    w = ring_watcher(["LANDE"] * 3 + ["LANDESKOG"] * 3, tmp_path)
+    assert [p["surname"] for p in w.context["roster"]] == ["Landeskog"]
+    assert w.user_players[4]["label"] == "Landeskog"
+
+
+def test_words_painted_on_the_ice_and_short_scraps_are_not_players(tmp_path):
+    w = ring_watcher(["PRESSURE"] * 3 + ["FWD"] * 3 + ["DEF"] * 3 + ["EEE"] * 3 + ["X DISCOVER"] * 3, tmp_path)
+    assert w.context["roster"] == []
+
+
+def test_a_real_three_letter_name_needs_more_reads(tmp_path):
+    w = ring_watcher(["X ROY"] * 3, tmp_path)
+    assert w.context["roster"] == []
+    w = ring_watcher(["X ROY"] * 5, tmp_path)
+    assert [p["surname"] for p in w.context["roster"]] == ["Roy"]
+
+
+def test_an_initial_read_into_the_tag_does_not_rename_the_player(tmp_path):
+    w = ring_watcher(["X TOEWS"] * 3 + ["JTOEWS"] * 3 + ["COCONNOR"] * 1, tmp_path)
+    assert [p["surname"] for p in w.context["roster"]] == ["Toews"]
+
+
+def test_goal_banner_waits_for_a_score_read_late_after_the_faceoff(tmp_path):
+    # The score row wasn't readable after the replay: the 1:0 is first read with the clock running again.
+    script = [{"period": "1st", "clock": "19:40", "score": "0 0"}, {"period": "1st", "clock": "19:35", "score": "0 0"},
+              {"period": "1st", "clock": "19:29", "score": None, "banner": "GOAL MACKINNON  Assist: MAKAR"}] \
+        + [{"period": "1st"}] * 60 \
+        + [{"period": "1st", "clock": "18:24", "score": "1 0"}] * 2
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    q = w.questions.open()[0]
+    assert q.suggestion["rosterPlayerId"] == 1
+
+
+def test_a_used_goal_banner_does_not_name_the_next_goal(tmp_path):
+    script = [{"period": "1st", "clock": "19:40", "score": "0 0"}, {"period": "1st", "clock": "19:35", "score": "0 0"},
+              {"period": "1st", "clock": "19:29", "score": None, "banner": "GOAL MACKINNON  Assist: MAKAR"}] \
+        + [{"period": "1st", "clock": "19:29", "score": "1 0"}] * 2 \
+        + [{"period": "1st", "clock": f"18:{50 - i:02d}", "score": "1 0"} for i in range(50)] \
+        + [{"period": "1st", "clock": "18:00", "score": "2 0"}] * 2
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    second = w.questions.open()[-1]
+    assert not second.suggestion.get("rosterPlayerId")
+
+
+def test_a_stray_read_under_another_ring_does_not_move_the_player(tmp_path):
+    w = FrameWatcher(lambda: None, RegionStore(tmp_path / "r.json"), QuestionQueue())
+    w.now = lambda: 100.0
+    w._ring_reads = [(90.0, 3, 7)] * 5 + [(98.0, 4, 7)]  # yellow (3) read Kadri five times, green (4) once
+    w.user_players = {4: {"rosterPlayerId": 7, "label": "Kadri", "at": 98.0}}
+    assert w._user_by_memory(7) == 3
+    w.now = lambda: 1000.0  # long after those reads: the last ring that counted wins
+    assert w._user_by_memory(7) == 4
+
+
+def test_power_play_strip_next_to_a_row_is_a_penalty_of_the_other_team(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}  # 2nd: a 1:0 first read isn't taken as a goal just missed
+    script = [{**board, "clock": "16:14"}, {**board, "clock": "16:11", "pp_top": "DELAYED PENALTY"}] \
+        + [{**board, "clock": "16:08", "pp_bottom": "POWER PLAY 2:00"}] * 3 \
+        + [{**board, "clock": f"15:{50 - i:02d}", "pp_bottom": f"POWER PLAY 1:{40 - i:02d}"} for i in range(10)]
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    qs = w.questions.open()
+    assert len(qs) == 1
+    s = qs[0].suggestion
+    assert s["kind"] == "penalty" and s["minutes"] == 2 and s["clock"] == "16:08"  # top row = home = ours
+
+
+def test_power_play_strip_and_a_penalty_banner_are_one_penalty(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}  # 2nd: a 1:0 first read isn't taken as a goal just missed
+    script = [{**board, "clock": "16:14"}, {**board, "clock": "16:08", "banner": "MAKAR\nTRIPPING 2 MIN"}] \
+        + [{**board, "clock": "16:08", "pp_bottom": "POWER PLAY 2:00"}] * 3
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    qs = w.questions.open()
+    assert len(qs) == 1 and qs[0].suggestion["rosterPlayerId"] == 2
+
+
+def test_opponent_power_play_is_our_power_play_later(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}  # 2nd: a 1:0 first read isn't taken as a goal just missed
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_top": "POWER PLAY 2:00"}] * 3
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    s = w.questions.open()[0].suggestion
+    assert s["kind"] == "opp_penalty"
+
+
+def test_intermission_header_is_a_checkpoint_for_the_score(tmp_path):
+    script = [{"period": "1st", "clock": f"00:{40 - i:02d}", "score": "2 1"} for i in range(4)] \
+        + [{"pause": "| PAUSE COL 3 - VAN 1/ 1ST INTERMISSION"}] * 3
+    w, changes = watcher_with(script, tmp_path)
+    w.context = {**CTX, "match": {"homeTeamShortName": "VAN", "awayTeamShortName": "COL"}, "hostedIsHome": False}
+    w.home_first = False  # COL (away) is the top row
+    notes = []
+    w.on_note = notes.append
+    for _ in script:
+        w.tick()
+    assert w.game.score == (3, 1)
+    q = w.questions.open()[0]
+    assert q.suggestion["kind"] == "goal"
+    assert any("prestávk" in n for n in notes)
+
+
+def test_stray_words_in_the_fight_corner_are_no_fight(tmp_path):
+    w = FrameWatcher(lambda: None, RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader([]))
+    w.context = CTX
+    w.reader = type("R", (), {"available": True, "read": lambda self, image, region, mode: "SHOOTING\nTHREAT"})()
+    w._read_fight_corner(Image.new("RGB", (320, 180)), 1.0)
+    assert w.fights.current is None
+    w.reader = type("R", (), {"available": True, "read": lambda self, image, region, mode: "MAKAR\nvs\nTKACHUK"})()
+    for t in (5.0, 7.0):
+        w.fight_detector.baseline = None  # the corner changed: read it
+        w._read_fight_corner(Image.new("RGB", (320, 180)), t)
+    assert w.fights.current is not None
+
+
+def test_power_play_strip_back_after_a_replay_is_the_same_penalty(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_top": "POWER PLAY 2:00"}] * 3 \
+        + [{**board, "clock": "15:30"}] * 30 \
+        + [{**board, "clock": "15:20", "pp_top": "POWER PLAY 1:30"}] * 3
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    assert len(w.questions.open()) == 1
+
+
+def test_checkpoint_does_not_take_goals_back():
+    from nhlcollector.gamestate import GameState
+    g = GameState()
+    g.feed("P3", "05:00", (8, 4)); g.feed("P3", "04:55", (8, 4))
+    assert g.checkpoint("FINAL", True, (6, 5)) == [("final", "P3"), ("mismatch", ((8, 4), (6, 5)))]
+    assert g.score == (8, 4)
+
+
+def test_assists_banner_alone_never_names_the_scorer(tmp_path):
+    # The scorer's banner slid by unread; only 'MAKAR / ASSISTS' was read: Makar assisted, the scorer is unknown.
+    script = [{"period": "2nd", "clock": "06:51", "score": "0 0"}, {"period": "2nd", "clock": "06:51", "score": "0 0"},
+              {"period": "2nd", "clock": "06:47", "score": "1 0"}, {"period": "2nd", "clock": "06:47", "score": "1 0"},
+              {"period": "2nd", "clock": "06:47", "score": None, "banner": "MAKAR\nASSISTS"}]
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    s = w.questions.open()[0].suggestion
+    assert not s.get("rosterPlayerId")
+    assert s.get("assists") == [{"userId": 11, "rosterPlayerId": 2}]
+
+
+def test_goals_are_counted_from_the_digit_picture_not_its_reading(tmp_path):
+    # The bottom digit's picture changes once (a goal) but reads as 6 instead of 1: the score is 0:1.
+    script = [{"period": "2nd", "clock": f"10:{50 - i:02d}", "score": "0 0"} for i in range(5)] \
+        + [{"period": "2nd", "clock": f"09:{50 - i:02d}", "score": "0 6", "digit": "1"} for i in range(5)]
+    frames = []
+    for i, step in enumerate(script):
+        img = Image.open(io.BytesIO(frame_for(step, i)))
+        if step.get("digit"):
+            ImageDraw.Draw(img).rectangle((40, 22, 100, 34), fill=(255, 255, 255))  # the bottom digit changed
+        frames.append(jpeg(img))
+    it = iter(frames)
+    w = FrameWatcher(lambda: next(it), RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader(script))
+    w.regions.update("score", *[BOARD.x, BOARD.y, BOARD.w, BOARD.h])
+    w.context = CTX
+    w.count_goals = True
+    for _ in script:
+        w.tick()
+    assert w.game.score == (0, 1)
+    assert len(w.questions.open()) == 1
+
+
+def test_end_of_game_header_read_a_little_differently_each_time_still_counts(tmp_path):
+    script = [{"period": "3rd", "clock": f"00:{40 - i:02d}", "score": "0 5"} for i in range(4)] \
+        + [{"pause": "T ENO OF GAME WYI0-COLS"}, {"pause": "T ENO OF GAME WYI0-COLS5"}, {"pause": "T ENO OF GAME WYI0-COLS"}]
+    w, changes = watcher_with(script, tmp_path)
+    w.context = {**CTX, "match": {"homeTeamShortName": "COL", "awayTeamShortName": "NYI"}}
+    w.home_first = False
+    for _ in script:
+        w.tick()
+    assert ("final", "P3") in changes
+
+
+def test_stray_power_play_times_are_not_new_penalties(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}
+    times = ["2:00", "2:00", "1:58", "4:33", "1:56", "1:54", "2:18", "1:50", "6:22", "1:47", "1:60", "1:45"]
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_top": f"POWER PLAY {t}"} for t in times]
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    assert len(w.questions.open()) == 1
+
+
+def test_a_second_penalty_during_a_power_play_counts(tmp_path):
+    board = {"period": "2nd", "score": "1 0"}
+    times = ["2:00", "2:00"] + [f"1:{50 - i * 5:02d}" for i in range(8)] + ["2:00", "1:59", "1:58"]
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_top": f"POWER PLAY {t}"} for t in times]
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    assert len(w.questions.open()) == 2
+
+
+def test_a_short_end_screen_read_once_ends_the_match_when_it_agrees(tmp_path):
+    script = [{"period": "3rd", "clock": f"00:{40 - i:02d}", "score": "3 2"} for i in range(4)] \
+        + [{"pause": "T ENO OF GAME GUF3-COL2"}, {"pause": "| SEASON SELECT TEAM"}]
+    w, changes = watcher_with(script, tmp_path)
+    w.context = {**CTX, "match": {"homeTeamShortName": "COL", "awayTeamShortName": "BUF"}}
+    w.home_first = False
+    for _ in script:
+        w.tick()
+    assert ("final", "P3") in changes

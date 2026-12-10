@@ -159,6 +159,7 @@ def run(argv: list[str] | None = None) -> None:
     reader = TesseractReader()
     questions = QuestionQueue()
     watcher = FrameWatcher(bridge.grab_frame, RegionStore(cfg.data_dir / "regions.json"), questions, reader=reader)
+    watcher.count_goals = True  # the score by counting goals (digit pictures), not by reading the digits
     watcher.analyze_every = analyze_every
     if args.ring_fps > 0 and args.clip_fps > 0:
         # Names under the rings need many looks: read the rings on in-between frames too.

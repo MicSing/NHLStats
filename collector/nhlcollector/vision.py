@@ -40,9 +40,14 @@ DEFAULT_REGIONS = [
     Region("period", "Tretina", 0.190, 0.072, 0.063, 0.023),
     Region("banner", "Banner (gól / asistencie / nájazd)", 0.060, 0.030, 0.150, 0.072),
     # Team abbreviations left of the score, one per row: tells which match is being played.
-    Region("teams", "Tímy (skratky)", 0.064, 0.036, 0.042, 0.068),
+    Region("teams", "Tímy (skratky)", 0.064, 0.036, 0.047, 0.068),
     # Bottom corner: names of the players who will probably fight. A first guess: calibrate it on a recording.
     Region("fight", "Bitka (mená v rohu)", 0.010, 0.780, 0.300, 0.130),
+    # Right of each team row: 'POWER PLAY 2:00' (that team's power play) or 'DELAYED PENALTY'.
+    Region("pp_top", "Presilovka (pás pri hornom tíme)", 0.238, 0.033, 0.130, 0.034),
+    Region("pp_bottom", "Presilovka (pás pri dolnom tíme)", 0.238, 0.069, 0.130, 0.034),
+    # Top left of the pause and intermission screens: 'PAUSE COL 3 - VAN 1 / 1ST INTERMISSION'.
+    Region("pause", "Pauza / prestávka (hlavička)", 0.012, 0.055, 0.260, 0.028),
     # Bottom left: number and name of the player the console is controlling ('33 H. DISPOSABLE').
     Region("controlled", "Ovládaný hráč", 0.040, 0.920, 0.110, 0.042),
 ]
@@ -204,6 +209,16 @@ def player_label(p: dict) -> str:
     return f"{p.get('firstName') or ''} {p['surname']}".strip()
 
 
+PP_GONE = 45.0  # seconds without the power play strip: that power play is over
+
+
+def _pp_fresh(secs: int) -> bool:
+    """A power play time just after its start: 2:00, 4:00 (double minor) or 5:00 (major), within 15 s."""
+    return any(full - 15 <= secs <= full for full in (120, 240, 300))
+
+
+RING_MEMORY = 180.0  # seconds of video: which ring a player's name was read under (a few line changes)
+
 STRENGTH_KEYS = ("goalType", "strength", "minusFor", "minusLabels", "sideUnknown", "homeScored", "alt")
 
 
@@ -281,8 +296,19 @@ class FrameWatcher:
         self.user_players: dict[int, dict] = {}  # userId → {"rosterPlayerId", "label", "at"}
         self._tag_candidates: dict[int, tuple] = {}
         self._tag_votes: dict[int, list] = {}  # userId → the last name tag readings under the ring
+        self._ring_reads: list[tuple[float, int, int]] = []  # (time, userId, rosterPlayerId) of every matched tag read
         self.ring_labels: dict[int, dict] = {}  # userId → where the ring is now and what was read (the page)
         self._after_seek = False
+        self._teams_seen = False  # the team rows were read at least once: new scores are checked against them
+        self._pp_rows: dict[str, dict] = {}  # power play strip per scoreboard row (see _on_strips)
+        self._pause_reads: list = []  # last pause header reads (teams, score, period, intermission)
+        self._new_goal = False  # handling a new score change (banners already used don't count)
+        # Count goals from the digits' pictures instead of reading their values (scorecount.py); the CLI turns it on.
+        self.count_goals = False
+        from .scorecount import ScoreCounter
+        self.score_counter = ScoreCounter()
+        self._pause_done = None       # the last one acted on
+        self._last_penalty: tuple[int, float, str] | None = None  # (question id, when, from) of the last penalty
         self.ring_frames = 0  # also read the rings on every n-th frame between analysed ones (0 = no)
         self._last_goal_side = True
         self.ring_history: dict[int, list[str]] = {}  # userId → players read under the ring this match
@@ -297,7 +323,7 @@ class FrameWatcher:
         self.error: str | None = None
         self.readings: dict = {}
         self.banners: list[tuple[float, str]] = []  # recent banner texts (time, text)
-        self._banner_reread_at: float | None = None
+        self._banner_rereads: list[float] = []  # when to read the banner again after it changed
         self.parsed_banners: list[dict] = []  # recent recognised banners: {"at", "type", "names", "clock"}
         self._score_question: tuple[int, float] | None = None  # (question id, asked at) awaiting a banner
         self._stop = threading.Event()
@@ -338,14 +364,18 @@ class FrameWatcher:
         self.detector.baseline = None
         self.banner_detector.baseline = None
         self.banners, self.parsed_banners = [], []
-        self._banner_reread_at = None
+        self._banner_rereads = []
         self._score_question = None
         self.controlled, self._controlled_candidate = None, None
         self.user_players, self._tag_candidates, self._tag_votes = {}, {}, {}
+        self._ring_reads = []
         self.ring_history, self.side_note = {}, None
         from .strength import Strength
         self.strength = Strength()
         self.fights.current, self.fight_detector.baseline, self._fight_reread_at = None, None, None
+        self._pp_rows, self._last_penalty = {}, None
+        self._pause_reads, self._pause_done = [], None
+        self.score_counter.reset()
         self.readings = {}
         if context is not None:
             self.context = context
@@ -359,10 +389,11 @@ class FrameWatcher:
         self.banner_detector.baseline = None
         self.fight_detector.baseline = None
         self.banners, self.parsed_banners = [], []
-        self._banner_reread_at = None
+        self._banner_rereads = []
         self._score_question = None
         self.fights.current = None
         self.ring_labels = {}
+        self.score_counter.reset()
         self._after_seek = True
 
     def tick(self) -> None:
@@ -414,7 +445,7 @@ class FrameWatcher:
                 self._read_screen(image, frame)
             # Without a readable score, fall back to "something changed in the score area".
             if pixel_change and self.game.score is None and not self.waiting:
-                self.questions.ask("score_change", "Zmenilo sa skóre. Čo sa stalo?", frame)
+                self._ask("score_change", "Zmenilo sa skóre. Čo sa stalo?", frame)
         if self.on_tick_done:
             self.on_tick_done()
 
@@ -434,6 +465,8 @@ class FrameWatcher:
         raw_teams = self._read_teams(image)
         self._ticks += 1
         teams = parse_teams(raw_teams)
+        if teams:
+            self._teams_seen = True
         # 'ANA OL': a letter cut off means the regions sit a little off: that is a miss too.
         self._check_calibration(image, bool(parse_clock(raw_clock) and teams and min(map(len, teams)) >= 3))
         period = parse_period(raw_period)
@@ -447,6 +480,7 @@ class FrameWatcher:
     # ─── OCR-driven logic ─────────────────────────────────────────────────
 
     def _read_screen(self, image, frame: bytes) -> None:
+        from .matchcheck import parse_teams
         from .ocr import parse_clock, parse_period, parse_score
 
         r = self.reader
@@ -457,10 +491,10 @@ class FrameWatcher:
         now = self.now()
         if self.banner_detector.feed(signature(image, self.regions.get("banner"))) or self.banner_detector.baseline is None:
             banner_text = r.read(image, self.regions.get("banner"), "banner")
-            # Banners slide in: read once more when it has settled.
-            self._banner_reread_at = now + 1.5
-        elif self._banner_reread_at and now >= self._banner_reread_at:
-            self._banner_reread_at = None
+            # Banners slide in and stay about two seconds: read again on the next frames, until it has settled.
+            self._banner_rereads = [now + 0.9, now + 1.9, now + 2.9]
+        elif self._banner_rereads and now >= self._banner_rereads[0]:
+            self._banner_rereads = [t for t in self._banner_rereads if t > now]
             banner_text = r.read(image, self.regions.get("banner"), "banner")
         if banner_text:
             self.banners.append((now, banner_text))
@@ -476,11 +510,25 @@ class FrameWatcher:
         raw_teams = self._read_teams(image) if self.on_teams and self._ticks % self.teams_every == 0 else None
 
         score = parse_score(raw_score)
+        raw_strips = self._read_strips(image, now) if score is not None else None
+        if score is not None and self.game.score is not None and score != self.game.score:
+            # A new score only counts where the scoreboard is: a pause or stats screen puts other numbers there.
+            raw_teams = raw_teams if raw_teams is not None else self._read_teams(image)
+            if not self._board_shows_match(raw_teams):
+                score = None
+        if raw_teams and parse_teams(raw_teams):
+            self._teams_seen = True
         self._check_calibration(image, bool(parse_clock(raw_clock)) and (score is not None or banner_text is not None
                                                                         or bool(self._recent_banner_text(5))))
         # A banner covering the scoreboard (goal, assists, penalty) shows the time *elapsed* in the period,
         # the scoreboard the time left; the clock is stopped then anyway, so it is read only with the score.
-        changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock) if score else None, score)
+        counted = self.count_goals and self.game.score is not None
+        changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock) if score else None,
+                                 None if counted else score)
+        if counted and score is not None and parse_clock(raw_clock):
+            side = self.score_counter.feed(self._digit_sigs(image), read_agrees=score == self.game.score)
+            if side is not None:
+                changes += self.game.goal(side)
         if self._after_seek:
             changes = []  # the first readings after a jump are where we landed, not a new period or goal
             if self.game.period and self.game.score is not None:
@@ -489,6 +537,7 @@ class FrameWatcher:
             "period": raw_period, "clock": raw_clock, "score": raw_score, "controlled": raw_controlled,
             "teams": raw_teams or self.readings.get("teams"),
             "fight": raw_fight,
+            "strips": raw_strips,
             "fightTracking": bool(self.fights.current),
             "controlledPlayer": (self.controlled or {}).get("label"),
             "userPlayers": [{"userId": uid, "color": self.user_colors.get(uid), "player": m["label"],
@@ -501,19 +550,194 @@ class FrameWatcher:
         if self.on_readings:
             self.on_readings({**self.readings, "bannerRead": banner_text}, frame)
 
-        for kind, value in changes:
-            if kind == "score":
-                self._on_score_change(value, frame)
-            elif self.on_game_change:
-                self.on_game_change(kind, value)
+        self._dispatch(changes, frame)
+        if (score is None or not parse_clock(raw_clock)) and self._dark(image, "pause"):
+            self._on_pause(r.read(image, self.regions.get("pause"), "line"), frame)
 
         if banner_text:
             self._on_banner(banner_text, frame)
+        if raw_strips and not self.game.period == "SO":
+            self._on_strips(raw_strips, frame)
         if self.fights.due(now):
             self._on_fight_decided(frame)
         if raw_teams and self.on_teams:
             from .matchcheck import parse_teams
             self.on_teams(parse_teams(raw_teams), self.game.period)
+
+    def _ask(self, kind: str, text: str, frame: bytes | None, suggestion: dict | None = None):
+        """A question; its suggestion remembers the period it happened in (it may be recorded much later)."""
+        if suggestion is not None and self.game.period and "periodLabel" not in suggestion:
+            suggestion = {**suggestion, "periodLabel": self.game.period}
+        return self.questions.ask(kind, text, frame, suggestion)
+
+    def _digit_sigs(self, image) -> tuple[list[int], list[int]]:
+        """Thumbnails of the top and bottom score digit."""
+        r = self.regions.get("score")
+        top = Region("score_top", "", r.x, r.y, r.w, r.h / 2)
+        bottom = Region("score_bottom", "", r.x, r.y + r.h / 2, r.w, r.h / 2)
+        return signature(image, top, (12, 16)), signature(image, bottom, (12, 16))
+
+    def _dispatch(self, changes: list, frame: bytes) -> None:
+        for kind, value in changes:
+            if kind == "score":
+                self._on_score_change(value, frame)
+            elif kind == "mismatch":
+                (a, b), (c, d) = value
+                if self.on_note:
+                    self.on_note(f"  Pozor: hra ukazuje {c}:{d}, napočítal som {a}:{b}. Góly neruším (číslica sa mohla "
+                                 f"prečítať zle), skontroluj na videu.")
+            elif kind == "resync":
+                (a, b), (c, d) = value
+                if self.on_note:
+                    self.on_note(f"  Skóre na obrazovke sa zmenilo z {a}:{b} na {c}:{d} naraz (nie o jeden gól): "
+                                 f"beriem ho bez gólov, skontroluj na videu.")
+            elif self.on_game_change:
+                self.on_game_change(kind, value)
+
+    # ─── pause and intermission header ────────────────────────────────────
+
+    def _dark(self, image, region_name: str, limit: float = 90.0) -> bool:
+        """The pause screens are dark grey: only then is their header worth reading."""
+        sig = signature(image, self.regions.get(region_name), (16, 4))
+        return sum(sig) / len(sig) < limit
+
+    def _on_pause(self, raw: str | None, frame: bytes) -> None:
+        """
+        The header of a pause or intermission screen, read the same twice in a row: the score and period as
+        the game itself states them. Goals or a period end the scoreboard reading missed are caught up here.
+        """
+        from .ocr import _edits, parse_pause
+
+        p = parse_pause(raw)
+        if p and max(p["score"]) >= 30:
+            p = None  # two digits glued together ('COLS5')
+        key = (p["teams"], p["score"], p["period"], p["intermission"]) if p else None
+        # The same header twice among the last four reads: the end screen is short and every read differs a bit.
+        self._pause_reads = (self._pause_reads + [key])[-4:]
+        if key is None or key == self._pause_done:
+            return
+        once = self._pause_reads.count(key) < 2
+        self._pause_done = key
+        m = self.context.get("match") or {}
+        home, away = (m.get("homeTeamShortName") or "").upper(), (m.get("awayTeamShortName") or "").upper()
+        same = lambda read, team: bool(team) and team != "?" and (team.startswith(read) or _edits(read, team) <= 1)  # noqa: E731
+        (a, b), (sa, sb) = p["teams"], p["score"]
+        if same(a, home) and same(b, away):
+            home_score, away_score = sa, sb
+        elif same(a, away) and same(b, home):
+            home_score, away_score = sb, sa
+        elif not (home and away) or "?" in (home, away):
+            home_score, away_score = (sa, sb) if self.home_first else (sb, sa)  # header in scoreboard order
+        else:
+            return  # another match's header
+        score = (home_score, away_score) if self.home_first else (away_score, home_score)
+        if once and not (p["period"] == "FINAL" and score == self.game.score):
+            self._pause_done = None  # read once: only an end screen that agrees with the count is enough
+            return
+        if self.on_note:
+            what = "prestávky" if p["intermission"] else "pauzy"
+            self.on_note(f"  Kontrola podľa {what}: {a} {sa} – {b} {sb}, {p['period']}"
+                         + (f" {p['clock']}" if p.get("clock") else "") + ".")
+        before = self.game.score
+        changes = self.game.checkpoint(p["period"], p["intermission"], score)
+        if before is not None and self.game.score != before:
+            # Goals the header showed first: the digits will change for them later, that's no new goal.
+            for k in (0, 1):
+                self.score_counter.absorb[k] += max(self.game.score[k] - before[k], 0)
+        self._dispatch(changes, frame)
+
+    # ─── power play strips ────────────────────────────────────────────────
+
+    def _read_strips(self, image, now: float) -> dict:
+        """The strips right of the team rows (read only with the scoreboard on screen)."""
+        return {row: self.reader.read(image, self.regions.get(f"pp_{row}"), "strip") for row in ("top", "bottom")}
+
+    def _on_strips(self, raw: dict, frame: bytes) -> None:
+        """
+        A power play starting next to one row is a penalty of the other team. It runs until the strip has been
+        gone for a while (PP_GONE seconds: replays and stoppages hide it too). It counts once, when read twice
+        with a time just after its start (2:00, 4:00 or 5:00). A second penalty during it is the time jumping
+        back to such a start and staying there three reads in a row; one stray read ('0:22' as '2:18') isn't.
+        """
+        from .ocr import parse_strip
+
+        now = self.now()
+        for row in ("top", "bottom"):
+            parsed = parse_strip(raw.get(row))
+            st = self._pp_rows.setdefault(row, {"active": False, "reads": 0, "seen": -1e9, "times": []})
+            if not parsed or parsed[0] != "pp":
+                if st["active"] and now - st["seen"] > PP_GONE:
+                    st.update(active=False, reads=0, times=[])
+                continue
+            secs = parsed[1] if parsed[1] is not None and parsed[1] <= 300 else None
+            gap = now - st["seen"]
+            st["seen"] = now
+            if not st["active"]:
+                st["reads"] = st["reads"] + 1 if gap < 5 else 1
+                if st["reads"] >= 2 and (secs is None or _pp_fresh(secs)):
+                    st.update(active=True, times=[secs] if secs is not None else [])
+                    self._count_strip_penalty(row, secs, frame)
+                continue
+            if secs is None:
+                continue
+            st["times"] = (st["times"] + [secs])[-8:]
+            last3, before = st["times"][-3:], st["times"][:-3]
+            if len(last3) == 3 and all(_pp_fresh(t) for t in last3) and before and min(before) < 90:
+                st["times"] = last3
+                self._count_strip_penalty(row, secs, frame)
+
+    def _count_strip_penalty(self, row: str, secs: int | None, frame: bytes) -> None:
+        minutes = 5 if (secs or 0) > 240 else 4 if (secs or 0) > 125 else 2
+        # The row with the power play is not the one penalised; the top row is the first team.
+        penalised_first = row == "bottom"
+        self._on_strip_penalty(penalised_first == self.home_first, minutes, frame)
+
+    def _on_strip_penalty(self, home_penalised: bool, minutes: int, frame: bytes) -> None:
+        from .strength import game_seconds
+
+        now = self.now()
+        if self._last_penalty and self._last_penalty[2] == "banner" and now - self._last_penalty[1] < 40:
+            self._last_penalty = (self._last_penalty[0], self._last_penalty[1], "banner+strip")
+            return  # the penalty banner already told it (with the player's name)
+        ours = home_penalised == bool(self.context.get("hostedIsHome", True))
+        clock = self.game.clock
+        m = self.context.get("match") or {}
+        team = m.get("homeTeamShortName" if home_penalised else "awayTeamShortName")
+        def make(our: bool) -> dict:
+            return ({"kind": "penalty", "userId": None, "rosterPlayerId": None, "userSure": False,
+                     "whoLabel": f"hráč {team or 'nášho tímu'} (kto, neviem)"} if our
+                    else {"kind": "opp_penalty", "whoLabel": team or "súper"}) | \
+                   {"clock": clock, "seenAt": now, "minutes": minutes, "source": "strip"}
+        s = make(ours)
+        if not self.context.get("hostedKnown", True):
+            s.update(sideUnknown=True, homeScored=home_penalised, alt=make(not ours))
+        at = game_seconds(self.game.period, clock)
+        if at is not None:
+            self.strength.add(ours=ours, user_id=None, label=s["whoLabel"], at=at, minutes=minutes)
+        q = self._ask("penalty", self._penalty_text(s), frame, s)
+        self._last_penalty = (q.id, now, "strip")
+
+    @staticmethod
+    def _penalty_text(s: dict) -> str:
+        if s.get("kind") == "penalty":
+            return f"Trest ({s.get('minutes', 2)} min): {s.get('whoLabel')}?"
+        return f"Trest súpera ({s.get('minutes', 2)} min, {s.get('whoLabel')}): naša presilovka?"
+
+    def _board_shows_match(self, raw_teams: str | None) -> bool:
+        """The scoreboard's team rows show this match's teams (loosely: 'CO VA' is COL – VAN cut short)."""
+        from .matchcheck import parse_teams
+        from .ocr import _edits
+
+        if not self._teams_seen:
+            return True  # teams never read on this video: nothing to check against
+        teams = parse_teams(raw_teams)
+        if not teams:
+            return False
+        m = self.context.get("match") or {}
+        expected = [t.upper() for t in (m.get("homeTeamShortName"), m.get("awayTeamShortName")) if t and t != "?"]
+        if not expected:
+            return True
+        return all(any(e.startswith(row) or _edits(row, e) <= 1 for e in expected) for row in teams)
 
     def _track_controlled(self, text: str | None, now: float) -> None:
         """
@@ -569,6 +793,7 @@ class FrameWatcher:
         for name, r in regions.items():
             self.regions.update(name, r.x, r.y, r.w, r.h)
         self._misses = 0
+        self.score_counter.rebase()  # the digits sit elsewhere in the region now
         if self.on_note:
             self.on_note(f"Oblasti scoreboardu som nastavil automaticky (posun {dx:+d}, {dy:+d} px pri 1080p).")
 
@@ -590,9 +815,10 @@ class FrameWatcher:
             text = self.reader.read(image, region, "text")
         self._side_from_panel(text)
         names = parse_fight_names(text)
-        # Two names, or one of our roster: anything else in that corner is not a fight prompt.
+        # One of the names must be one of ours (on the roster, or learnt under a ring): that corner also shows
+        # stray words of other overlays ('SHOOTING', 'SAVES', 'THREAT') that are no fight at all.
         roster = self.context.get("roster", [])
-        if len(names) >= 2 or any(find_players(n, roster) for n in names):
+        if any(len(n) >= 3 and find_players(n, roster) for n in names):
             self.fights.announce(names, now)
         return text
 
@@ -643,11 +869,11 @@ class FrameWatcher:
         if opponents:
             suggestion["opponentLabel"] = opponents[0]
         how = "podľa krúžku" if r["userId"] is not None else "podľa mena v rohu, krúžok som nevidel"
-        self.questions.ask("fight", f"Bitka: {who}, {label}? ({how})", frame, suggestion)
+        self._ask("fight", f"Bitka: {who}, {label}? ({how})", frame, suggestion)
 
     def _track_colors(self, image, now: float) -> None:
         """Reads the name tag under each user's ring and remembers the player once read twice in a row."""
-        from .ocr import find_controlled, match_alias
+        from .ocr import _key, find_controlled, match_alias
         from .rings import find_rings, hue_band, tag_name
 
         bands = {}
@@ -674,21 +900,30 @@ class FrameWatcher:
                 if alias and alias.get("rosterPlayerId"):
                     player = next((p for p in self.context.get("roster", [])
                                    if p["rosterPlayerId"] == alias["rosterPlayerId"]), None)
+            longer = False
             if not player and self.context.get("learnRoster"):
-                player = self._similar_learned(name)
+                player, longer = self._similar_learned(name)
+            elif player and player.get("learned"):
+                longer = len(_key(name)) - len(_key(player["surname"])) >= 3 and _key(player["surname"]) in _key(name)
             if not player and not self.context.get("learnRoster"):
                 continue
             key = player["rosterPlayerId"] if player else name.upper()
-            # The tag is small and the video hazy: a name counts once it is the reading in 3 of the last 7.
+            # The tag is small and the video hazy: a name counts once it is the reading in 3 of the last 7
+            # (a new three-letter name in 5: short scraps of longer names read like that too).
             votes = self._tag_votes.setdefault(uid, [])
             votes.append(key)
             del votes[:-7]
             count = votes.count(key)
             self._tag_candidates[uid] = (key, count)
-            if count < 3:
+            if player:
+                self._ring_reads.append((now, uid, player["rosterPlayerId"]))
+                self._ring_reads = [r for r in self._ring_reads if now - r[0] <= RING_MEMORY]
+            if count < (3 if player or len(name) >= 4 else 5):
                 continue
             if not player:
                 player = self._learn_player(name)
+            elif longer:
+                self._complete_learned(player, name)
             pid = player["rosterPlayerId"]
             seen = self.ring_history.setdefault(uid, [])
             if player_label(player) not in seen:
@@ -699,15 +934,43 @@ class FrameWatcher:
                 if other != uid and mem["rosterPlayerId"] == pid:
                     del self.user_players[other]  # a player is skated by one user at a time
 
-    def _similar_learned(self, name: str) -> dict | None:
-        """A player already learnt under a ring whose name differs by one letter (an OCR slip: ROV for ROY)."""
+    def _similar_learned(self, name: str) -> tuple[dict | None, bool]:
+        """
+        A player already learnt under a ring that this reading is a slip of: cut short at either end (LEHK,
+        CKINNON for MACKINNON), a letter or two wrong (ROV for ROY, LANOESKOG), or the learnt name was the
+        cut one (LANDE, now LANDESKOG). Returns (player, the reading is the longer, fuller name).
+        """
         from .ocr import _edits, _key
 
         k = _key(name)
-        if len(k) < 4:
-            return None
-        return next((p for p in self.context.get("roster", [])
-                     if p.get("learned") and _edits(k, _key(p["surname"])) <= 1), None)
+        if len(k) < 3:
+            return None, False
+        for p in self.context.get("roster", []):
+            if not p.get("learned"):
+                continue
+            pk = _key(p["surname"])
+            if len(k) >= 4 and k in pk:
+                return p, False
+            if len(pk) >= 4 and pk in k:
+                # A full name is longer by a few letters (LANDE → LANDESKOG); one or two more are the
+                # initial and the dot read into the tag (JTOEWS, COCONNOR): the same player, the name stays.
+                return p, len(k) - len(pk) >= 3
+            if len(k) >= 4 and _edits(k, pk) <= (1 if max(len(k), len(pk)) < 7 else 2):
+                return p, False
+        return None, False
+
+    def _complete_learned(self, player: dict, name: str) -> None:
+        """A learnt name that was read cut short ('Lande') gets the full reading ('Landeskog')."""
+        old = player_label(player)
+        player["surname"] = name.strip().title()
+        new = player_label(player)
+        for seen in self.ring_history.values():
+            seen[:] = [new if x == old else x for x in seen]
+        for mem in self.user_players.values():
+            if mem["rosterPlayerId"] == player["rosterPlayerId"]:
+                mem["label"] = new
+        if self.on_note:
+            self.on_note(f"  Hráč spod krúžku {old} je celým menom {new}.")
 
     def _learn_player(self, name: str) -> dict:
         """A player not on any roster, read twice under a ring: added to the match's roster (it is ours)."""
@@ -729,7 +992,19 @@ class FrameWatcher:
         return COLOR_NAMES_SK.get(color.lower(), color)
 
     def _user_by_memory(self, roster_player_id) -> int | None:
-        """The user whose ring this hockey player's name was last read under (only the last name per ring counts)."""
+        """
+        The user whose ring this hockey player's name was read under most in the last minutes. A tag box
+        catches a neighbour's name now and then, so one stray read must not move the player to another ring.
+        Without such reads: the ring the name was last read under (only the last name per ring counts).
+        """
+        from collections import Counter
+
+        now = self.now()
+        votes = Counter(uid for at, uid, pid in self._ring_reads if pid == roster_player_id and now - at <= RING_MEMORY)
+        if votes:
+            (uid, n), *rest = votes.most_common()
+            if n >= 2 and (not rest or n > rest[0][1]):
+                return uid
         hits = [(m["at"], uid) for uid, m in self.user_players.items() if m["rosterPlayerId"] == roster_player_id]
         return max(hits)[1] if hits else None
 
@@ -743,10 +1018,38 @@ class FrameWatcher:
         return " | ".join(x for t, x in self.banners if now - t < seconds)
 
     def _recent(self, kind: str, seconds: float = 40) -> dict | None:
+        """
+        The last banner of a kind, if recent. A goal or assists banner also stays valid while the game clock
+        stands where it stood when the banner showed: the same stoppage (celebration and replays take a minute).
+        """
         now = self.now()
-        return next((b for b in reversed(self.parsed_banners) if b["type"] == kind and now - b["at"] < seconds), None)
+        b = next((b for b in reversed(self.parsed_banners) if b["type"] == kind), None)
+        if b is None:
+            return None
+        if self._new_goal and b.get("used"):
+            return None  # a banner names one goal: this score change is another one
+        if now - b["at"] < seconds:
+            return b
+        if kind not in ("goal", "assists"):
+            return None
+        # Not used by a goal yet: the score it belongs to can be read late (after the replays, even after
+        # the faceoff when the score row didn't read). Two goals are never this close together.
+        return b if not b.get("used") and now - b["at"] < 150 else None
+
+    def _use_goal_banners(self) -> None:
+        """The goal and assists banners shown so far belong to the goal just handled."""
+        for b in self.parsed_banners:
+            if b["type"] in ("goal", "assists"):
+                b["used"] = True
 
     def _on_score_change(self, change, frame: bytes) -> None:
+        self._new_goal = True
+        try:
+            self._score_change(change, frame)
+        finally:
+            self._new_goal = False
+
+    def _score_change(self, change, frame: bytes) -> None:
         (old_first, old_second), (first, second) = change
         if first + second <= old_first + old_second:
             return  # a correction or replay, not a new goal
@@ -774,8 +1077,10 @@ class FrameWatcher:
         if goal_banner:
             suggestion["seenAt"] = goal_banner["at"]  # the moment of the goal, for the black box and the check
         suggestion.update(self._goal_strength(ours, suggestion["clock"]))
-        q = self.questions.ask("score_change", self._goal_text(suggestion, home, away), frame, suggestion)
+        q = self._ask("score_change", self._goal_text(suggestion, home, away), frame, suggestion)
         self._score_question = (q.id, self.now())
+        if goal_banner:
+            self._use_goal_banners()
 
     def _decide_side(self, home_scored: bool) -> bool:
         """
@@ -811,10 +1116,11 @@ class FrameWatcher:
             if not s.get("sideUnknown"):
                 continue
             ours = s["homeScored"] == bool(self.context["hostedIsHome"])
-            keep = {k: s[k] for k in ("clock", "seenAt") if k in s}
-            new = s if (s.get("kind") == "goal") == ours else {**s.get("alt", {}), **keep}
+            keep = {k: s[k] for k in ("clock", "seenAt", "periodLabel") if k in s}
+            new = s if (s.get("kind") in ("goal", "penalty")) == ours else {**s.get("alt", {}), **keep}
             new = {k: v for k, v in new.items() if k not in ("sideUnknown", "homeScored", "alt")}
-            self.questions.suggest(q.id, new, self._goal_text(new, home, away))
+            text = self._penalty_text(new) if new.get("kind") in ("penalty", "opp_penalty") else self._goal_text(new, home, away)
+            self.questions.suggest(q.id, new, text)
 
     def _side_from_panel(self, text: str | None) -> None:
         """
@@ -873,6 +1179,9 @@ class FrameWatcher:
             assist_names = goal["names"][1:]
             if assists_banner and assists_banner["at"] >= goal["at"]:
                 assist_names = assists_banner["names"]
+        elif assists_banner:
+            # Only the assists banner was read (the scorer's slid by): those are the assists, the scorer is unknown.
+            scorer, assist_names = None, assists_banner["names"]
         else:
             # No recognised banner: look for any roster name in the recent banner texts.
             from .ocr import find_players
@@ -913,6 +1222,17 @@ class FrameWatcher:
             # Names nobody saw under a ring (a teammate of the console, or a misread): kept for the check.
             s.update(scorerLabel=goal["names"][0], whoLabel=f"{goal['names'][0]} (bez krúžku)",
                      assistWho=goal["names"][1:3])
+        elif assist_names:
+            assists, labels, who, seen = [], [], [], set()
+            for n in assist_names:
+                r = self._resolve(n)
+                if r and r["rosterPlayerId"] not in seen:
+                    seen.add(r["rosterPlayerId"])
+                    labels.append(r["label"])
+                    who.append(self._who(r["userId"], r["label"]))
+                    if r["userId"]:
+                        assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
+            s.update(assists=assists[:2], assistLabels=labels[:2], assistWho=who[:2])
         return s
 
     def _goal_text(self, s: dict, home: int, away: int) -> str:
@@ -968,6 +1288,8 @@ class FrameWatcher:
         recent = [b for b in self.parsed_banners[:-1] if b["type"] == "penalty" and now - b["at"] < 30]
         if recent:
             return  # the same penalty shown again (the banner slides, replays)
+        strip_q = self.questions.get(self._last_penalty[0]) \
+            if self._last_penalty and self._last_penalty[2] == "strip" and now - self._last_penalty[1] < 40 else None
         m = re.search(r"\b(2|4|5|10)\s*(?:MIN|:00|')", text.upper())
         minutes = int(m.group(1)) if m else 2
         who = next((r for n in parsed["names"] if (r := self._resolve(n)) and r.get("rosterPlayerId")), None)
@@ -982,9 +1304,16 @@ class FrameWatcher:
             label = ", ".join(parsed["names"]) or "súper"
             s = {"kind": "opp_penalty", "clock": clock, "seenAt": now, "minutes": minutes, "whoLabel": label}
             text_q = f"Trest súpera ({minutes} min, {label}): naša presilovka?"
+        if strip_q is not None:
+            # The power play strip came first: its question gets the name, the power play is counted already.
+            if strip_q.status == "open" and who:
+                keep = {k: strip_q.suggestion[k] for k in ("clock", "seenAt", "minutes") if k in strip_q.suggestion}
+                self.questions.suggest(strip_q.id, {**s, **keep}, text_q)
+            return
         if at is not None:
             self.strength.add(ours=bool(who), user_id=(who or {}).get("userId"), label=label, at=at, minutes=minutes)
-        self.questions.ask("penalty", text_q, frame, s)
+        q = self._ask("penalty", text_q, frame, s)
+        self._last_penalty = (q.id, now, "banner")
 
     def _player_name(self, roster_player_id) -> str | None:
         p = next((p for p in self.context.get("roster", []) if p["rosterPlayerId"] == roster_player_id), None)
@@ -1000,7 +1329,7 @@ class FrameWatcher:
             if last and now - last["at"] < 10 and last["type"] == parsed["type"] and last["names"] == parsed["names"]:
                 return  # the same banner read again
             self.parsed_banners.append({**parsed, "at": now, "clock": self.game.clock})
-            self.parsed_banners = [b for b in self.parsed_banners if now - b["at"] < 60]
+            self.parsed_banners = [b for b in self.parsed_banners if now - b["at"] < 180]
             if parsed["type"] == "penalty" and self.game.period != "SO":
                 self._on_penalty_banner(parsed, text, frame)
                 return
@@ -1013,13 +1342,15 @@ class FrameWatcher:
             if shooter:
                 suggestion = {"kind": "so_goal", "rosterPlayerId": shooter["rosterPlayerId"],
                               "userId": shooter["userId"], "userSure": shooter["userSure"]}
-                self.questions.ask("shootout", f"Nájazd: gól, {shooter['label']}?", frame, suggestion)
+                self._ask("shootout", f"Nájazd: gól, {shooter['label']}?", frame, suggestion)
             else:
-                self.questions.ask("shootout", "Nájazd: gól súpera?", frame, {"kind": "opp_so_goal"})
+                self._ask("shootout", "Nájazd: gól súpera?", frame, {"kind": "opp_so_goal"})
             return
 
         # A goal or assists banner shortly after the score changed: fill in the open question.
         if self._score_question and self.now() - self._score_question[1] < 40:
+            if parsed and parsed["type"] in ("goal", "assists"):
+                self._use_goal_banners()  # it belongs to this goal, never to the next one
             qid = self._score_question[0]
             q = self.questions.get(qid)
             if q and q.status == "open" and q.suggestion and q.suggestion.get("sideUnknown"):
@@ -1028,7 +1359,7 @@ class FrameWatcher:
             if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "opp_goal":
                 s = {**q.suggestion, **self._opponent_scorer()}
                 if s.get("alt", {}).get("kind") == "goal":
-                    s["alt"] = {**self._goal_suggestion(True), **{k: v for k, v in s["alt"].items() if k == "clock"}}
+                    s["alt"] = {**self._goal_suggestion(True), **{k: v for k, v in s["alt"].items() if k in ("clock", "periodLabel")}}
                 self.questions.suggest(qid, s, q.text)
             if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "goal":
                 s = self._goal_suggestion(True)
@@ -1037,6 +1368,8 @@ class FrameWatcher:
                          (len(s.get("assists") or []) > len(old.get("assists") or []))
                 if better:
                     s["clock"] = old.get("clock")
+                    if old.get("periodLabel"):
+                        s["periodLabel"] = old["periodLabel"]
                     s.update({k: old[k] for k in STRENGTH_KEYS if k in old})
                     score = self.game.score or (0, 0)
                     home, away = score if self.home_first else (score[1], score[0])

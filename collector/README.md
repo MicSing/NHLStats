@@ -186,6 +186,16 @@ objaví „Oblasti scoreboardu som nastavil automaticky (posun …)“ a oblasti
 Čo z toho vyplýva:
 
 - Každá udalosť dostane presný čas a tretinu. Zmena tretiny, predĺženie, nájazdy a koniec zápasu sa zapíšu samé.
+- **Tretina** sa nemení podľa jedného čítania nápisu (je drobný, „1ST“ sa občas prečíta ako „28T“). Ďalšia
+  tretina platí, až keď čas dobehol (dvakrát 1:00 alebo menej), alebo keď hodiny po konci tretiny začnú znova
+  od 20:00 (predĺženie od 5:00, iba pri nerozhodnom stave). Ide sa vždy iba o jednu tretinu dopredu.
+- **Gól** je zmena skóre o +1 na jednej strane, a to iba keď scoreboard zároveň ukazuje tímy zápasu (na
+  pauze a štatistikách sú na mieste skóre iné čísla). Iná zmena skóre, ktorá vydrží, sa iba zosynchronizuje
+  a v logu je upozornenie.
+- **Pauza a prestávka** („PAUSE COL 3 - VAN 1 / 1ST INTERMISSION“) sú kontrolný bod: tretina a skóre sa
+  podľa nich opravia, gól, ktorý scoreboard nezachytil, sa doplní. V logu: „Kontrola podľa prestávky…“.
+- **Tresty** podľa pásu vedľa scoreboardu: „POWER PLAY 2:00“ pri riadku tímu = trest druhého tímu (2, 4
+  alebo 5 min podľa času). Kto ho dostal, doplní banner trestu, ak sa ukáže.
 - Keď sa zmení skóre, appka vie, ktorý tím skóroval. Pri našom góle predvyplní strelca a asistencie z bannerov (gól a potom asistencie) a čas z okamihu, keď sa banner ukázal.
 - **Ovládaný hráč (voliteľné):** niektoré herné režimy ukazujú vľavo dole box s číslom a menom ovládaného hráča. Ak ho máte, zapni `[vision] controlled_box = true`; appka ho potom stále číta. Keď banner strelca nemá alebo ho neprečíta, navrhne hráča, ktorý bol ovládaný tesne pred gólom.
 - **Farby používateľov:** každý post má predvolenú farbu krúžku (C žltá, LD zelená, RD tyrkysová, LW modrá, RW červená). V sezóne ju môžeš používateľovi zmeniť (záložka *Používatelia*) a v detaile zápasu ešte raz len pre ten zápas. Collector dostane výslednú farbu s kontextom zápasu; výnimku pre jeden počítač dáš do `config.toml` v časti `[colors]`.

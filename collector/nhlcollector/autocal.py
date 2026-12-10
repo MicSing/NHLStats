@@ -11,8 +11,15 @@ from __future__ import annotations
 from .ocr import parse_clock, parse_score
 from .vision import DEFAULT_REGIONS, Region
 
-SCOREBOARD = ("score", "clock", "period", "banner", "teams")
+SCOREBOARD = ("score", "clock", "period", "banner", "teams", "pp_top", "pp_bottom")
 STEPS = (-12, -8, -4, 0, 4, 8, 12)  # pixels of a 1080p frame
+
+
+def _teams_whole(text: str | None) -> bool:
+    from .matchcheck import parse_teams
+
+    teams = parse_teams(text)
+    return bool(teams and min(map(len, teams)) >= 3 and teams[0] != teams[1])
 
 
 def _shifted(r: Region, dx: float, dy: float) -> Region:
@@ -38,6 +45,9 @@ def calibrate(image, reader) -> tuple[dict[str, Region], tuple[int, int]] | None
     best = [g for g in good if g[2]]
     if not best:
         return None
+    # Where the score reads, the team rows can still be cut ('CO VA'): prefer the shifts that read them whole.
+    whole = [g for g in best if _teams_whole(reader.read(image, _shifted(defaults["teams"], g[0] / 1920, g[1] / 1080), "teams"))]
+    best = whole or best
     dx = sorted(g[0] for g in best)[len(best) // 2]
     dy = sorted(g[1] for g in best)[len(best) // 2]
     regions = {n: _shifted(defaults[n], dx / 1920, dy / 1080) for n in SCOREBOARD}

@@ -64,3 +64,7 @@ def test_line_change_panel_in_the_corner_is_not_a_fight():
     assert parse_fight_names("ANA\nLW C. GAUTHIER\nC L. CARLSSON\nRW T. TERRY\nFWD 1") == []
     assert parse_fight_names("COL\nR. COLTON\nG. LANDESKOG\nN. ROY\nFWD 3") == []
     assert parse_fight_names("COLTON GAUTHIER CARLSSON") == []
+    # penalty-kill panel with two forwards, as read from the 2026-12-08 recording
+    assert parse_fight_names("COL\nLW L. O'CONNOR\nC J. DRURY\nPKF 1") == []
+    assert parse_fight_names("OL |\n'Y 2. OCONNGR\n\nJ. DRURY .\nSe") == []
+    assert parse_fight_names("COL\nLD S. GIRARD\nRD C. MAKAR\nPPD 1") == []
