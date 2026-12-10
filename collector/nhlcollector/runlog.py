@@ -24,6 +24,9 @@ TYPE_NAMES = {"Goal": "Gól", "Penalty": "Trest", "ShootoutGoal": "Nájazd", "Pe
               "MatchEnd": "Koniec zápasu", "Fight": "Bitka"}
 
 
+LOCAL_KEYS = ("_who", "_assists", "_opponent", "_strength", "_minusFor", "_minus", "_minutes")
+
+
 class RunLog:
     def __init__(self, root: Path, *, position: Callable[[], float | None] = lambda: None,
                  echo: Callable[[str], None] = print, sample_every: float = 120.0):
@@ -82,7 +85,10 @@ class RunLog:
                "subtype": event.get("eventSubtype"), "goalType": event.get("goalType"),
                "period": event.get("period"), "clock": event.get("gameClock"), "display": event.get("_display"),
                "fightOutcome": event.get("fightOutcome"), "confidence": event.get("confidence"),
-               "clientEventId": event.get("clientEventId")}
+               "clientEventId": event.get("clientEventId"), "userId": event.get("userId"),
+               "assists": [a.get("userId") for a in event.get("assists") or []] or None}
+        # Who with the ring colour, the strength, the minus (local facts, see runner.local_details).
+        row.update({k[1:]: v for k, v in event.items() if k in LOCAL_KEYS})
         with self._lock, open(self.dir / "events.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
