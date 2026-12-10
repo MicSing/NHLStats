@@ -27,6 +27,11 @@
   select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px; font: inherit; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
   .counts span { margin-right: 12px; }
+  li.c { border-left: 3px solid var(--accent); }
+  li.c.ok { border-left-color: #22c55e; } li.c.wrong { border-left-color: var(--bad); opacity: .6; }
+  li .note { grid-column: 2 / 4; font-size: 12px; color: var(--muted); }
+  li .st button { padding: 2px 7px; } li .st button.on { border-color: var(--accent); background: rgba(76,178,255,.2); }
+  .report { font-size: 13px; margin: 0 0 10px; } .report div { margin-bottom: 2px; }
 </style>
 </head>
 <body>
@@ -52,10 +57,16 @@
       <kbd>Medzera</kbd> pauza · <kbd>←</kbd>/<kbd>→</kbd> ±5 s · <kbd>,</kbd>/<kbd>.</kbd> ±0,2 s ·
       <kbd>[</kbd>/<kbd>]</kbd> rýchlosť · <kbd>Backspace</kbd> zmaže poslednú značku.
     </p>
+    <p class="muted" id="checkHelp" hidden>
+      Kontrola behu Collectora (modré značky): <kbd>N</kbd> skočí na ďalšiu neskontrolovanú udalosť ·
+      <kbd>Enter</kbd> správne · <kbd>X</kbd> zle (zlý hráč, zlý čas, nič sa nestalo; opýta sa, čo bolo zle).
+      Čo Collector vynechal, označ ako vždy klávesom.
+    </p>
     <p class="muted" id="colorKeys"></p>
   </section>
   <section>
     <h2 class="muted" style="font-size:13px;margin:0 0 8px">Značky</h2>
+    <div class="report" id="report"></div>
     <ul id="list"></ul>
   </section>
 </main>
@@ -80,23 +91,49 @@ function render() {
   const counts = {};
   data.marks.forEach(m => counts[m.kind] = (counts[m.kind] || 0) + 1);
   $('#counts').innerHTML = Object.entries(data.kinds).map(([k, n]) => `<span>${n}: ${counts[k] || 0}</span>`).join('');
+  const fromRun = data.marks.some(m => m.source === 'collector');
+  $('#checkHelp').hidden = !fromRun;
+  $('#report').innerHTML = Object.entries(data.report || {}).map(([k, r]) => r.found
+    ? `<div><b>${data.kinds[k]}</b>: Collector ${r.found} · ✓ ${r.ok} · ✗ ${r.wrong} · ? ${r.unchecked} · vynechal ${r.missed}</div>`
+    : `<div><b>${data.kinds[k]}</b>: tvojich ${r.marked}</div>`).join('');
   const ul = $('#list'); ul.innerHTML = '';
   if (!data.marks.length) { ul.innerHTML = '<li class="muted">Zatiaľ nič.</li>'; return; }
   for (const m of data.marks) {
     const li = document.createElement('li');
-    if (m.id === lastId) li.className = 'last';
+    li.className = [m.id === lastId ? 'last' : '', m.source === 'collector' ? 'c' : '', m.status || ''].join(' ');
     li.innerHTML = `<span class="t">${fmt(m.t)}</span>
       <span><select data-f="kind">${Object.entries(data.kinds).map(([k, n]) => `<option value="${k}" ${k === m.kind ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <select data-f="color"><option value="">kto: neviem</option>${data.colors.map(c => `<option value="${c}" ${c === m.color ? 'selected' : ''}>${c}</option>`).join('')}</select></span>
-      <button title="Zmazať">✕</button>`;
-    li.querySelector('.t').onclick = () => { v.currentTime = Math.max(0, m.t - 3); v.play(); };
+      ${m.source === 'collector'
+        ? `<span class="st"><button data-s="ok" class="${m.status === 'ok' ? 'on' : ''}" title="Správne (Enter)">✓</button><button data-s="wrong" class="${m.status === 'wrong' ? 'on' : ''}" title="Zle (X)">✗</button></span>`
+        : '<button class="del" title="Zmazať">✕</button>'}
+      ${m.source === 'collector' || m.note ? `<span class="note">${m.source === 'collector' ? 'Collector: ' : ''}${esc(m.note || '')}</span>` : ''}`;
+    li.querySelector('.t').onclick = () => { lastId = m.id; v.currentTime = Math.max(0, m.t - 3); v.play(); render(); };
+    li.querySelectorAll('[data-s]').forEach(b => b.onclick = () => setStatus(m, b.dataset.s));
     li.querySelectorAll('select').forEach(sel => sel.onchange = async () => { await api(`/api/marks/${m.id}`, { [sel.dataset.f]: sel.value || null }); load(); });
-    li.querySelector('button').onclick = async () => { await api(`/api/marks/${m.id}`, { delete: true }); load(); };
+    const del = li.querySelector('.del');
+    if (del) del.onclick = async () => { await api(`/api/marks/${m.id}`, { delete: true }); load(); };
     ul.appendChild(li);
   }
   ul.querySelector('.last')?.scrollIntoView({ block: 'nearest' });
 }
 
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function setStatus(m, status) {
+  const body = { status: m.status === status ? null : status };
+  if (body.status === 'wrong') {
+    const fix = prompt('Čo bolo zle? (napr. „strelec Makar, nie MacKinnon“, „žiadny gól“; nepovinné)');
+    if (fix) body.note = `${m.note || ''} · OPRAVA: ${fix}`;
+  }
+  await api(`/api/marks/${m.id}`, body);
+  lastId = m.id; load();
+}
+function nextUnchecked() {
+  const left = data.marks.filter(m => m.source === 'collector' && !m.status);
+  const m = left.find(m => m.t > v.currentTime + 1) || left[0];
+  if (!m) return;
+  lastId = m.id; v.currentTime = Math.max(0, m.t - 6); v.play(); render();
+}
 async function mark(kind) { const m = await api('/api/marks', { t: v.currentTime, kind }); lastId = m.id; load(); }
 document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => mark(b.dataset.kind));
 
@@ -106,6 +143,11 @@ document.addEventListener('keydown', async e => {
   const k = e.key.toLowerCase();
   if (KEYS[k]) { e.preventDefault(); mark(KEYS[k]); }
   else if (/^[1-9]$/.test(k) && lastId && data.colors[+k - 1]) { await api(`/api/marks/${lastId}`, { color: data.colors[+k - 1] }); load(); }
+  else if (k === 'n') { e.preventDefault(); nextUnchecked(); }
+  else if ((k === 'enter' || k === 'x') && lastId) {
+    const m = data.marks.find(m => m.id === lastId);
+    if (m && m.source === 'collector') { e.preventDefault(); setStatus(m, k === 'enter' ? 'ok' : 'wrong'); }
+  }
   else if (k === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); }
   else if (k === 'arrowleft') { e.preventDefault(); v.currentTime -= 5; }
   else if (k === 'arrowright') { e.preventDefault(); v.currentTime += 5; }

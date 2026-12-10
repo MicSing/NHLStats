@@ -77,15 +77,35 @@ nhlcollector --test --video zapasy.mp4 --match 101,102,103,104,105,106 --speed 0
 - `--start 1:23:45` začne od daného času, `--step 1` = sekundy videa medzi analyzovanými snímkami.
 - Lokálna stránka ukazuje pozíciu vo videu a stav (čakám na zápas / chyba / hrá sa).
 
-**Čierna skrinka.** Collector drží v pamäti posledných `--clip-seconds` (30) sekúnd obrazu, `--clip-fps` (5)
-snímok za sekundu; OCR z nich analyzuje jednu za `--step` sekúnd. Pri každej zapísanej udalosti uloží klip
+**Čierna skrinka.** Collector drží v pamäti posledných `--clip-seconds` (60) sekúnd obrazu, `--clip-fps` (5)
+snímok za sekundu; OCR z nich analyzuje jednu za `--step` sekúnd. Pri každej zapísanej udalosti uloží klip okolo momentu, keď ju spoznal (nie keď sa zapísala),
 20 s pred a 10 s po do `match-<id>/clips/` (mp4 cez ffmpeg, inak priečinok snímok): je na ňom aj to, kto mal
 akú farbu krúžku pred gólom. `--clip-fps 0` čiernu skrinku vypne.
 
 Každý beh si uloží výstup do `collector-data/run-<dátum-čas>/`: `log.txt` (všetky hlásenia s časom vo videu),
 `readings.jsonl` (čo OCR prečítalo na každej snímke), `frames/` (snímka pri každej zmene skóre, tretiny,
-tímov a pri banneri, plus vzorka každé 2 minúty) a `summary.txt` (zapísané udalosti po zápasoch).
-Má pár MB: keď niečo nesedí, pošli tento priečinok a OCR sa doladí podľa neho.
+tímov a pri banneri, plus vzorka každé 2 minúty), `summary.txt` (zapísané udalosti po zápasoch) a
+`events.jsonl` (každá zapísaná udalosť s časom vo videu, keď sa stala). Má pár MB: keď niečo nesedí,
+pošli tento priečinok a OCR sa doladí podľa neho.
+
+### Celý postup: nechať to bežať a skontrolovať neskôr
+
+1. Na lokálnej DB resetni zápasy z nahrávky (detail zápasu → *Resetovať*). Resetnutý zápas nemá dátum,
+   preto ich Collectoru vymenuj cez `--match` v poradí, v akom sú na nahrávke. Inak by ako ďalší ponúkol
+   iný otvorený zápas sezóny.
+2. Spusti ostrý zápis bez `--test`, čo najrýchlejšie:
+   `nhlcollector --video zapasy.mp4 --match 101,102,103,104,105,106 --speed 0`
+   Collector všetko, čo spozná, po 20 s (v čase videa) zapíše sám. Na konci vypíše priečinok behu.
+3. Kontrola na tom istom videu:
+   `nhlcollector label zapasy.mp4 --run collector-data/run-<dátum-čas>`
+   Udalosti, ktoré Collector zapísal (góly, tresty, bitky), sú v zozname modré. Kláves **N** skočí na ďalšiu
+   neskontrolovanú, **Enter** = správne, **X** = zle (opýta sa, čo bolo zle). Čo Collector vynechal (aj
+   hity), označ ako vždy klávesom **G**, **P**, **F**, **H**, ideálne aj s farbou krúžku **1–7**.
+4. `nhlcollector label zapasy.mp4 --report` vypíše, koľko bolo správne, zle a vynechané. Pošli mi súbor
+   `collector-data/labels/<video>.json` a priečinok behu. Podľa nich sa doladí OCR a z hitov sa začne
+   učiť detektor hitov (ten zatiaľ nie je, hity sú zatiaľ iba tvoje značky).
+
+Chyby oprav v NHLStats v detaile zápasu ako doteraz. Značky sú iba na meranie, do NHLStats nič neposielajú.
 
 Hráčov zápasu (používateľov) treba mať v NHLStats pridaných do zápasu („Inicializovať používateľov“),
 inak sa gól používateľa nedá potvrdiť.

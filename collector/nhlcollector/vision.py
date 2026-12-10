@@ -542,7 +542,7 @@ class FrameWatcher:
             (self.user_players.get(uid) or {}).get("rosterPlayerId") or (by_name or {}).get("rosterPlayerId")
         outcome = r["outcome"]
         suggestion = {"kind": "fight", "userId": uid, "rosterPlayerId": player_id, "fightOutcome": outcome,
-                      "userSure": r["userId"] is not None, "clock": self.game.clock}
+                      "userSure": r["userId"] is not None, "clock": self.game.clock, "seenAt": r["at"]}
         label = {"Won": "vyhral", "Lost": "prehral"}.get(outcome, "výsledok neviem")
         who = user["name"] + (f" ({self._player_name(player_id)})" if player_id else "")
         how = "podľa krúžku" if r["userId"] is not None else "podľa mena v rohu, krúžok som nevidel"
@@ -619,6 +619,8 @@ class FrameWatcher:
         # the clock read when the banner appeared.
         goal_banner = self._recent("goal")
         suggestion["clock"] = (goal_banner or {}).get("clock") or self.game.clock
+        if goal_banner:
+            suggestion["seenAt"] = goal_banner["at"]  # the moment of the goal, for the black box and the check
         q = self.questions.ask("score_change", self._goal_text(suggestion, home, away), frame, suggestion)
         self._score_question = (q.id, self.now())
 

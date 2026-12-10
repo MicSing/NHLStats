@@ -55,3 +55,31 @@ def test_cut_clips(tmp_path):
                     "-f", "lavfi", "-i", "sine=duration=12", "-pix_fmt", "yuv420p", "-shortest", str(video)], check=True)
     clips = cut_clips(video, [{"id": "ab", "t": 8.0, "kind": "hit", "color": "red"}], tmp_path / "out")
     assert clips[0].name == "0-00-08-hit-red-ab.mp4" and clips[0].stat().st_size > 0
+
+
+def test_run_events_are_added_for_checking_and_reported(tmp_path):
+    from nhlcollector.label import format_report, report
+
+    events = tmp_path / "events.jsonl"
+    rows = [
+        {"t": 100.0, "type": "Goal", "opponent": False, "display": "Michal (Nathan MacKinnon)", "period": 1,
+         "clock": "14:58", "confidence": "High", "clientEventId": "aaaaaaaaaaaa"},
+        {"t": 300.0, "type": "Penalty", "opponent": False, "display": "Peter", "clientEventId": "bbbbbbbbbbbb"},
+        {"t": 400.0, "type": "PeriodChange", "subtype": "P2", "clientEventId": "cccccccccccc"},
+    ]
+    events.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    store = LabelStore(tmp_path / "game.json")
+    assert store.import_run(events) == 2 and store.import_run(events) == 0  # period changes are not checked; no twice
+    goal = store.marks[0]
+    assert goal["source"] == "collector" and goal["status"] is None and "MacKinnon" in goal["note"]
+    store.update(goal["id"], status="ok")
+    store.update(store.marks[1]["id"], status="wrong")
+    store.add(104.0, "goal")    # the same goal, marked by hand too: not a miss
+    store.add(800.0, "goal")    # a goal the Collector missed
+    store.add(50.0, "hit", "red")
+    rep = report(store.marks)
+    assert rep["goal"] == {"found": 1, "ok": 1, "wrong": 0, "unchecked": 0, "missed": 1, "marked": 2}
+    assert rep["penalty"]["wrong"] == 1 and rep["hit"]["marked"] == 1
+    assert "vynechal 1" in format_report(rep)
+    with pytest.raises(ValueError):
+        store.update(goal["id"], status="maybe")
