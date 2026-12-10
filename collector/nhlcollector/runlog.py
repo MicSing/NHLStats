@@ -103,6 +103,7 @@ class RunLog:
                 what += f" ({e['goalType']})"
             status = "chyba: " + i["error"] if i.get("error") else \
                 "neodoslané" if not i.get("sent") else \
+                "uložené lokálne" if i.get("offline") else \
                 "zapísané" if i.get("applied") else \
                 f"návrh ({i['applyError']})" if i.get("applyError") else "návrh"
             conf = e.get("confidence")

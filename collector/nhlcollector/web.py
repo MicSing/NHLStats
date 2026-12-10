@@ -72,6 +72,8 @@ class WebApp:
                 status, label = "error", f"odmietnuté pri odoslaní: {item['error']}"
             elif not item["sent"]:
                 status, label = "pending", "neodoslané, skúšam znova"
+            elif item.get("offline"):
+                status, label = "confirmed", "uložené lokálne (bez backendu)"
             elif item.get("applied") and r.status_of(item["proposalId"]) in (None, "Confirmed"):
                 status, label = "confirmed", "zapísané"
             else:

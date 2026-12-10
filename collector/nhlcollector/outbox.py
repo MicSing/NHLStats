@@ -82,6 +82,8 @@ class Outbox:
                     item["applied"] = bool(result.get("applied"))
                     # Written as a proposal only (e.g. the user has no entry in the match): fix it in NHLStats.
                     item["applyError"] = result.get("applyError")
+                    if result.get("offline"):
+                        item["offline"] = True  # a run without NHLStats: kept only locally
                     sent += 1
             self._save()
         return sent, None

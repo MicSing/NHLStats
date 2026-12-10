@@ -88,6 +88,35 @@ tímov a pri banneri, plus vzorka každé 2 minúty), `summary.txt` (zapísané 
 `events.jsonl` (každá zapísaná udalosť s časom vo videu, keď sa stala). Má pár MB: keď niečo nesedí,
 pošli tento priečinok a OCR sa doladí podľa neho.
 
+### Test bez backendu (`--offline`)
+
+Na test nahrávky netreba NHLStats ani databázu:
+
+```bash
+nhlcollector --offline offline.json --video zapasy.mp4 --speed 0
+```
+
+Prvé spustenie vytvorí vzor `offline.json`. Doplň doň zápasy v poradí, v akom sú na nahrávke, ďalej
+používateľov (meno, post, farba krúžku) a súpisku hokejistov, s ktorými hráte. Podľa súpisky sa mená
+z bannerov priradia hráčom:
+
+```json
+{
+  "hosted": "COL",
+  "users":  [{"userId": 1, "name": "Michal", "position": "C", "color": "yellow"}],
+  "roster": [{"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"}],
+  "matches": [{"id": 1, "home": "COL", "away": "ANA"}, {"id": 2, "home": "ANA", "away": "COL"}]
+}
+```
+
+`hosted` je tím, za ktorý hráte (podľa neho sa určí náš gól a gól súpera). Ak máš NHLStats aspoň raz
+po ruke, súbor s presnými údajmi stiahneš:
+`nhlcollector offline-export --match 101,102,103 --out offline.json`.
+
+Všetko ostatné beží rovnako: overenie tímov, automatické zápisy, čierna skrinka, výstup behu aj kontrola
+cez `nhlcollector label … --run …`. Udalosti sa iba nikam neposielajú. V `summary.txt` majú stav
+„uložené lokálne“.
+
 ### Celý postup: nechať to bežať a skontrolovať neskôr
 
 1. Na lokálnej DB resetni zápasy z nahrávky (detail zápasu → *Resetovať*). Resetnutý zápas nemá dátum,

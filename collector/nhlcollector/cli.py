@@ -73,11 +73,32 @@ def _match_ids(text: str | None) -> list[int] | None:
         sys.exit(f"--match: zadaj čísla zápasov oddelené čiarkou, napr. --match 101,102 (nie '{text}').")
 
 
+def _connect(cfg, args) -> NhlStatsClient:
+    try:
+        client = NhlStatsClient(cfg.api.url, cfg.api.key)
+        who = client.whoami()
+    except ValueError as exc:
+        sys.exit(str(exc))
+    except ApiError as exc:
+        sys.exit(f"API kľúč nefunguje ({exc}). Skontroluj ho v NHLStats.")
+    except httpx.HTTPError as exc:
+        sys.exit(f"Server {cfg.api.url} nie je dostupný: {exc}")
+    print(f"Pripojené k {cfg.api.url} ako '{who['name']}'.")
+    if args.test:
+        print("TESTOVACÍ REŽIM: udalosti idú iba ako návrhy, potvrdíš ich v detaile zápasu.")
+    else:
+        print("OSTRÝ REŽIM: udalosti sa zapisujú priamo do NHLStats (opraviť ich vieš v detaile zápasu).")
+    return client
+
+
 def run(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["label"]:
         from .label import run_label
         return run_label(argv[1:])
+    if argv[:1] == ["offline-export"]:
+        from .offline import run_export
+        return run_export(argv[1:])
     parser = argparse.ArgumentParser(prog="nhlcollector", description="Zápis udalostí zápasu do NHLStats.",
                                      epilog="Označovanie hitov a bitiek na nahrávke: nhlcollector label <video>")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
@@ -99,23 +120,18 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
+    parser.add_argument("--offline", type=Path, metavar="SUBOR",
+                        help="Bez NHLStats: zápasy, používatelia a súpiska zo súboru (JSON), udalosti iba do výstupu behu.")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    try:
-        client = NhlStatsClient(cfg.api.url, cfg.api.key)
-        who = client.whoami()
-    except ValueError as exc:
-        sys.exit(str(exc))
-    except ApiError as exc:
-        sys.exit(f"API kľúč nefunguje ({exc}). Skontroluj ho v NHLStats.")
-    except httpx.HTTPError as exc:
-        sys.exit(f"Server {cfg.api.url} nie je dostupný: {exc}")
-    print(f"Pripojené k {cfg.api.url} ako '{who['name']}'.")
-    if args.test:
-        print("TESTOVACÍ REŽIM: udalosti idú iba ako návrhy, potvrdíš ich v detaile zápasu.")
+    if args.offline:
+        from .offline import load_or_template
+        client = load_or_template(args.offline)
+        print(f"BEZ BACKENDU: zápasy zo súboru {args.offline} ({len(client.contexts)}), udalosti sa ukladajú iba "
+              "do výstupu behu (summary.txt, events.jsonl).")
     else:
-        print("OSTRÝ REŽIM: udalosti sa zapisujú priamo do NHLStats (opraviť ich vieš v detaile zápasu).")
+        client = _connect(cfg, args)
 
     # With the black box, frames come in at --clip-fps and every n-th is analysed (--step seconds apart).
     frame_step = 1 / args.clip_fps if args.clip_fps > 0 else args.step
