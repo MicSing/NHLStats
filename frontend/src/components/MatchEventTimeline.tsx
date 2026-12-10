@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useToast } from '../context/ToastContext'
 import apiClient from '../services/apiClient'
 import type { MatchEvent } from '../types/match'
+import { assistNames, withAi } from '../utils/aiLabels'
 
 interface Props {
     matchId: number
@@ -233,7 +234,7 @@ export default function MatchEventTimeline({
                                                         {evt.isOpponent
                                                             ? `${t('match.opponentGoal')} (${opponentName})`
                                                             : evt.playerName
-                                                              ? evt.playerName
+                                                              ? withAi(evt.playerName, evt.isAi)
                                                               : t('match.teamAiGoal')}
                                                     </span>
                                                     {evt.goalType && evt.goalType !== 'Regular' && (
@@ -249,6 +250,11 @@ export default function MatchEventTimeline({
                                                 {evt.userName && (
                                                     <span className="text-[11px] text-text-muted">
                                                         {evt.userName}
+                                                    </span>
+                                                )}
+                                                {assistNames(evt.assists) && (
+                                                    <span className="text-[11px] text-text-muted truncate">
+                                                        {t('match.assists')}: {assistNames(evt.assists)}
                                                     </span>
                                                 )}
                                             </div>
@@ -286,7 +292,9 @@ export default function MatchEventTimeline({
                                                 <span className="font-semibold text-text truncate">
                                                     {evt.isOpponent
                                                         ? `${t('match.opponentSoGoal')} (${opponentName})`
-                                                        : t('match.teamSoGoal')}
+                                                        : evt.playerName
+                                                          ? `${t('match.teamSoGoal')} - ${withAi(evt.playerName, evt.isAi)}`
+                                                          : t('match.teamSoGoal')}
                                                 </span>
                                             </div>
                                         </div>
