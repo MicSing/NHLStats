@@ -21,8 +21,8 @@ def parse_clock(text: str | None) -> str | None:
         return None
     cleaned = text.replace("O", "0").replace("o", "0").replace("l", "1").replace("I", "1")
     tenths = re.fullmatch(r"\s*:?\s*(\d{1,2})\.(\d)\.?\s*", cleaned)
-    if tenths:
-        return f"00:{int(tenths.group(1)):02d}"  # the last minute: seconds and tenths ('33.2', ':29.3')
+    if tenths:  # the last minute: seconds and tenths ('33.2', ':29.3')
+        return f"00:{int(tenths.group(1)):02d}" if int(tenths.group(1)) <= 59 else None
     m = _CLOCK_RE.search(cleaned)
     if not m:
         digits = re.sub(r"\D", "", cleaned)
@@ -581,6 +581,11 @@ def parse_strip(text: str | None) -> tuple[str, int | None] | None:
         return None
     t = fold(text).upper().replace("0WER", "OWER")
     squeezed = re.sub(r"\s+", "", t)
+    two = re.search(r"5[O0]N3", squeezed)
+    if two:  # '5 ON 3 1:02': a second penalty of the same team during the power play
+        m = _STRIP_TIME.search(t[two.end():] if two.end() < len(t) else t)
+        m = m or _STRIP_TIME.search(t)
+        return ("pp2", int(m.group(1)) * 60 + int(m.group(2)) if m else None)
     if "POWER" in squeezed or "PLAY" in squeezed or re.search(r"P[O0][UVW]\w{1,3}PLA", squeezed):
         m = _STRIP_TIME.search(t) or re.search(r"PLA\w*?(\d)(\d{2})\b", squeezed)  # '2:00' or '200'
         secs = int(m.group(1)) * 60 + int(m.group(2)) if m else None

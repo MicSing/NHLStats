@@ -329,6 +329,9 @@ class MatchRunner:
             if q.suggestion and (force or now - q.created_at >= self.auto_after):
                 if q.suggestion.get("sideUnknown") and not force:
                     continue  # which team is ours isn't known yet: the goal waits (written at the end if never)
+                card = getattr(self.watcher, "_penalty_card", None)
+                if card and card[0] == q.id and now < card[1] and not force:
+                    continue  # the penalised player's name is still being looked for
                 if q.suggestion.get("kind") == "fight" and not q.suggestion.get("fightOutcome"):
                     if force:
                         self._log_open_fight(q)
