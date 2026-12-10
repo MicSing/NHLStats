@@ -8,13 +8,13 @@ from __future__ import annotations
 
 # Hue bands on Pillow's 0–255 HSV scale, measured on EA NHL rings.
 NAMED_HUES: dict[str, tuple[tuple[int, int], ...]] = {
-    "red": ((245, 256), (0, 8)),
+    "red": ((233, 256), (0, 10)),  # on hazy video the red ring looks pinkish (hue ~240)
     "orange": ((10, 28),),
-    "yellow": ((30, 50),),
-    "green": ((60, 105),),
-    "cyan": ((110, 135),),
-    "blue": ((135, 175),),
-    "pink": ((225, 245),),
+    "yellow": ((8, 52),),  # on video the yellow ring often looks orange: still yellow
+    "green": ((52, 108),),
+    "cyan": ((108, 142),),
+    "blue": ((142, 185),),
+    "pink": ((215, 233),),
 }
 
 COLOR_NAMES_SK = {"red": "červený", "orange": "oranžový", "yellow": "žltý", "green": "zelený", "cyan": "tyrkysový",
@@ -75,7 +75,76 @@ def _share(mask, box) -> float:
     return data.count(255) / len(data)
 
 
+def _in_bands(h: int, ranges) -> bool:
+    return any(lo <= h < hi for lo, hi in ranges)
+
+
+def find_rings_by_bars(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[str, tuple[float, float, float, float]]:
+    """
+    Newer EA NHL draws a green stamina bar under every ring: find the bars (all rings at once), then read
+    each ring's colour from the front half of the ellipse just above its bar, where the legs don't cover it.
+    A ring hidden behind another player (no clear colour) is skipped. Returns the name-tag box per colour.
+    """
+    from PIL import ImageChops
+
+    W, H = image.size
+    scale = W / WORK_WIDTH
+    small = image.convert("RGB").resize((WORK_WIDTH, max(int(H / scale), 1)))
+    sw, sh = small.size
+    hsv = small.convert("HSV")
+    hue, sat, val = hsv.split()
+    green = ImageChops.multiply(hue.point(lambda p: 255 if 55 <= p < 100 else 0),
+                                sat.point(lambda p: 255 if p > 60 else 0))
+    green = ImageChops.multiply(green, val.point(lambda p: 255 if p > 80 else 0))
+    px = hsv.load()
+    best: dict[str, tuple[int, tuple]] = {}
+    for x0, y0, x1, y1, n in _components(green):
+        bw, bh = x1 - x0 + 1, y1 - y0 + 1
+        if not (13 <= bw <= 60 and bh <= 10 and bw / bh >= 2.5):  # (narrower: the bottom of an A button)
+            continue
+        if y0 < sh * 0.10 or y1 > sh * 0.90 or (y1 > sh * 0.74 and (x1 < sw * 0.14 or x0 > sw * 0.86)):
+            continue  # HUD, the line-change panels
+        b = max(bw, 20)
+        cx, rx, ry = (x0 + x1) / 2, 0.72 * b, 0.42 * b
+        cy = y0 - ry
+        counts = dict.fromkeys(colors, 0)
+        for x in range(int(cx - rx * 1.2), int(cx + rx * 1.2) + 1):
+            for y in range(int(cy - 0.2 * ry), y0):
+                if not (0 <= x < sw and 0 <= y < sh):
+                    continue
+                if not 0.7 <= ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.35:
+                    continue
+                h, s_, v = px[x, y]
+                if s_ <= 20 or v <= 90:
+                    continue
+                for name, ranges in colors.items():
+                    if _in_bands(h, ranges):
+                        counts[name] += 1
+        ranked = sorted(counts.items(), key=lambda kv: -kv[1])
+        if not ranked or ranked[0][1] < 12 or (len(ranked) > 1 and ranked[0][1] < 2 * ranked[1][1]):
+            continue  # no clear colour: hidden behind a player, or no ring at all (a goalie's bar)
+        name, count = ranked[0]
+        left, top = max(cx - 65, 0), y1 + 1
+        right, bottom = min(cx + 75, sw), min(y1 + 22, sh)
+        box = (left / sw, top / sh, (right - left) / sw, (bottom - top) / sh)
+        if name not in best or count > best[name][0]:
+            best[name] = (count, box)
+    return {name: box for name, (_, box) in best.items()}
+
+
 def find_rings(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[str, tuple[float, float, float, float]]:
+    """
+    Every user's ring: by the stamina bars first (find_rings_by_bars), then, for colours not found that
+    way (older footage has no bars), by the colour alone (find_rings_by_color).
+    """
+    found = find_rings_by_bars(image, colors)
+    rest = {k: v for k, v in colors.items() if k not in found}
+    if rest:
+        found.update(find_rings_by_color(image, rest))
+    return found
+
+
+def find_rings_by_color(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[str, tuple[float, float, float, float]]:
     """
     For each colour, where its name tag probably is, as (x, y, w, h) fractions of the frame:
     just under the most ring-like blob of that colour (an ellipse about 2–4x wider than tall,

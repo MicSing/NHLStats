@@ -204,7 +204,7 @@ def player_label(p: dict) -> str:
     return f"{p.get('firstName') or ''} {p['surname']}".strip()
 
 
-STRENGTH_KEYS = ("goalType", "strength", "minusFor", "minusLabels")
+STRENGTH_KEYS = ("goalType", "strength", "minusFor", "minusLabels", "sideUnknown", "homeScored", "alt")
 
 
 class FrameWatcher:
@@ -280,6 +280,7 @@ class FrameWatcher:
         self.user_colors: dict[int, str] = {}
         self.user_players: dict[int, dict] = {}  # userId → {"rosterPlayerId", "label", "at"}
         self._tag_candidates: dict[int, tuple] = {}
+        self._tag_votes: dict[int, list] = {}  # userId → the last name tag readings under the ring
         self._last_goal_side = True
         self.ring_history: dict[int, list[str]] = {}  # userId → players read under the ring this match
         self.side_note: str | None = None  # how our team was decided (offline, from the video)
@@ -337,7 +338,7 @@ class FrameWatcher:
         self._banner_reread_at = None
         self._score_question = None
         self.controlled, self._controlled_candidate = None, None
-        self.user_players, self._tag_candidates = {}, {}
+        self.user_players, self._tag_candidates, self._tag_votes = {}, {}, {}
         self.ring_history, self.side_note = {}, None
         from .strength import Strength
         self.strength = Strength()
@@ -553,6 +554,7 @@ class FrameWatcher:
         elif self._fight_reread_at and now >= self._fight_reread_at:
             self._fight_reread_at = None
             text = self.reader.read(image, region, "text")
+        self._side_from_panel(text)
         names = parse_fight_names(text)
         # Two names, or one of our roster: anything else in that corner is not a fight prompt.
         roster = self.context.get("roster", [])
@@ -632,13 +634,18 @@ class FrameWatcher:
                 if alias and alias.get("rosterPlayerId"):
                     player = next((p for p in self.context.get("roster", [])
                                    if p["rosterPlayerId"] == alias["rosterPlayerId"]), None)
+            if not player and self.context.get("learnRoster"):
+                player = self._similar_learned(name)
             if not player and not self.context.get("learnRoster"):
                 continue
             key = player["rosterPlayerId"] if player else name.upper()
-            prev = self._tag_candidates.get(uid)
-            count = prev[1] + 1 if prev and prev[0] == key else 1
+            # The tag is small and the video hazy: a name counts once it is the reading in 3 of the last 7.
+            votes = self._tag_votes.setdefault(uid, [])
+            votes.append(key)
+            del votes[:-7]
+            count = votes.count(key)
             self._tag_candidates[uid] = (key, count)
-            if count < 2:
+            if count < 3:
                 continue
             if not player:
                 player = self._learn_player(name)
@@ -650,6 +657,16 @@ class FrameWatcher:
             for other, mem in list(self.user_players.items()):
                 if other != uid and mem["rosterPlayerId"] == pid:
                     del self.user_players[other]  # a player is skated by one user at a time
+
+    def _similar_learned(self, name: str) -> dict | None:
+        """A player already learnt under a ring whose name differs by one letter (an OCR slip: ROV for ROY)."""
+        from .ocr import _edits, _key
+
+        k = _key(name)
+        if len(k) < 4:
+            return None
+        return next((p for p in self.context.get("roster", [])
+                     if p.get("learned") and _edits(k, _key(p["surname"])) <= 1), None)
 
     def _learn_player(self, name: str) -> dict:
         """A player not on any roster, read twice under a ring: added to the match's roster (it is ours)."""
@@ -703,6 +720,12 @@ class FrameWatcher:
         suggestion = self._goal_suggestion(ours)
         if not ours:
             suggestion.update(self._opponent_scorer())
+        if not self.context.get("hostedKnown", True):
+            # Which team is ours isn't known yet: keep the other reading too, and wait (see _apply_side).
+            alt = self._goal_suggestion(not ours)
+            if ours:
+                alt.update(self._opponent_scorer())
+            suggestion.update(sideUnknown=True, homeScored=home_scored, alt=alt)
         # The goal banner covers the score, so the score changes seconds after the goal: prefer
         # the clock read when the banner appeared.
         goal_banner = self._recent("goal")
@@ -724,14 +747,51 @@ class FrameWatcher:
         scorer = next((r for n in (goal or {}).get("names", [])[:1] if (r := self._resolve(n))), None)
         if not (scorer and scorer.get("userId")):
             return False
-        self.context["hostedIsHome"] = home_scored
-        self.context["hostedKnown"] = True
         m = self.context.get("match") or {}
         team = m.get("homeTeamShortName" if home_scored else "awayTeamShortName") or ("domáci" if home_scored else "hostia")
-        self.side_note = f"náš tím {team} (gól {scorer['label']} spod krúžku {self._color_sk(scorer['userId'])})"
-        if self.on_note:
-            self.on_note(f"  Zistené: {self.side_note}.")
+        self._set_side(home_scored, f"náš tím {team} (gól {scorer['label']} spod krúžku "
+                                    f"{self._color_sk(scorer['userId'])})")
         return True
+
+    def _set_side(self, hosted_is_home: bool, note: str) -> None:
+        self.context["hostedIsHome"] = hosted_is_home
+        self.context["hostedKnown"] = True
+        self.side_note = note
+        if self.on_note:
+            self.on_note(f"  Zistené: {note}.")
+        self._apply_side()
+
+    def _apply_side(self) -> None:
+        """Goals that waited for our side: the reading that matches it (ours or the opponent's)."""
+        score = self.game.score or (0, 0)
+        home, away = score if self.home_first else (score[1], score[0])
+        for q in self.questions.open():
+            s = q.suggestion or {}
+            if not s.get("sideUnknown"):
+                continue
+            ours = s["homeScored"] == bool(self.context["hostedIsHome"])
+            keep = {k: s[k] for k in ("clock", "seenAt") if k in s}
+            new = s if (s.get("kind") == "goal") == ours else {**s.get("alt", {}), **keep}
+            new = {k: v for k, v in new.items() if k not in ("sideUnknown", "homeScored", "alt")}
+            self.questions.suggest(q.id, new, self._goal_text(new, home, away))
+
+    def _side_from_panel(self, text: str | None) -> None:
+        """
+        A line-change panel ('COL R. COLTON G. LANDESKOG N. ROY FWD 3') naming a player seen under a ring:
+        that team is ours (only our players have rings).
+        """
+        import re
+
+        if not text or self.context.get("hostedKnown", True) or not re.search(r"\b(FWD|DEF)\s*\d", text.upper()):
+            return
+        m = self.context.get("match") or {}
+        home, away = m.get("homeTeamShortName"), m.get("awayTeamShortName")
+        words = set(re.findall(r"[A-Z]{2,}", text.upper()))
+        team = home if home in words else away if away in words else None
+        ringed = {mem["label"].split()[-1].upper() for mem in self.user_players.values()}
+        player = next((w for w in words if w in ringed), None)
+        if team and player and team != "?":
+            self._set_side(team == home, f"náš tím {team} (striedanie s hráčom {player.title()} spod krúžku)")
 
     def _opponent_scorer(self) -> dict:
         """The names from the goal banner of an opponent goal, for the person checking it."""
@@ -921,15 +981,13 @@ class FrameWatcher:
         if self._score_question and self.now() - self._score_question[1] < 40:
             qid = self._score_question[0]
             q = self.questions.get(qid)
-            if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "opp_goal" \
-                    and self._decide_side(self._last_goal_side):
-                s = self._goal_suggestion(True)  # the banner shows our ring player: it was our goal
-                s.update({k: q.suggestion[k] for k in ("clock", "seenAt") if k in q.suggestion})
-                score = self.game.score or (0, 0)
-                home, away = score if self.home_first else (score[1], score[0])
-                self.questions.suggest(qid, s, self._goal_text(s, home, away))
-            elif q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "opp_goal":
+            if q and q.status == "open" and q.suggestion and q.suggestion.get("sideUnknown"):
+                self._decide_side(self._last_goal_side)  # the banner may show our ring player
+                q = self.questions.get(qid)
+            if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "opp_goal":
                 s = {**q.suggestion, **self._opponent_scorer()}
+                if s.get("alt", {}).get("kind") == "goal":
+                    s["alt"] = {**self._goal_suggestion(True), **{k: v for k, v in s["alt"].items() if k == "clock"}}
                 self.questions.suggest(qid, s, q.text)
             if q and q.status == "open" and q.suggestion and q.suggestion.get("kind") == "goal":
                 s = self._goal_suggestion(True)
