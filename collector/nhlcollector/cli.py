@@ -94,7 +94,7 @@ def run(argv: list[str] | None = None) -> None:
                         help="Po koľkých sekundách (hry) sa tip appky zapíše sám, ak ho nik neopraví (0 = nikdy).")
     parser.add_argument("--clip-fps", type=float, default=5.0,
                         help="Čierna skrinka: snímky za sekundu držané v pamäti pre klipy pri udalostiach (0 = vypnutá).")
-    parser.add_argument("--clip-seconds", type=float, default=30.0,
+    parser.add_argument("--clip-seconds", type=float, default=60.0,
                         help="Koľko sekúnd obrazu drží čierna skrinka (klip pri udalosti: 20 s pred, 10 s po).")
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")

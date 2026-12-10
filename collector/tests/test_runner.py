@@ -179,3 +179,36 @@ def test_fight_confidence_is_never_high():
     from nhlcollector.runner import confidence
     assert confidence({"kind": "fight", "userId": 1, "rosterPlayerId": 2, "fightOutcome": "Won", "userSure": True}) == "Medium"
     assert confidence({"kind": "fight", "userId": 1, "fightOutcome": "Lost", "userSure": False}) == "Low"
+
+
+class FakeVideo:
+    """Video position follows the test clock: second 0 of the file is clock 1000."""
+    error, finished = None, False
+
+    def __init__(self, clock):
+        self.clock = clock
+
+    @property
+    def position(self):
+        return self.clock["t"] - 1000.0
+
+
+def test_written_events_are_kept_with_the_video_time_they_were_seen(tmp_path):
+    import json
+
+    script = [BOARD] * 5 + [{**BOARD, "score": "0 1"}] * 8
+    frames = iter([jpeg(20) for _ in script])
+    clock = {"t": 1000.0}
+    watcher = FrameWatcher(lambda: next(frames, None), RegionStore(tmp_path / "r.json"),
+                           QuestionQueue(clock=lambda: clock["t"]), reader=FakeReader(script))
+    watcher.now = lambda: clock["t"]
+    runner = MatchRunner(FakeClient(), watcher, NoCapture(), data_dir=tmp_path, log=RunLog(tmp_path, echo=lambda m: None),
+                         apply=True, auto_after=5, video=FakeVideo(clock))
+    runner.start()
+    for _ in script:
+        watcher.tick()
+        clock["t"] += 1
+    rows = [json.loads(x) for x in (runner.log.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    goal = next(r for r in rows if r["type"] == "Goal")
+    # The score changed at second 5–6 of the video; it was written 5 s later, but kept with the moment it was seen.
+    assert 5 <= goal["t"] <= 7 and goal["opponent"] and goal["match"] == 101

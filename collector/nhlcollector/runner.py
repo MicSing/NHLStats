@@ -185,7 +185,7 @@ class MatchRunner:
         self.watcher.reset(ctx)
         self.configure(self.watcher, ctx)
         recorder.game = self.watcher.game
-        recorder.on_recorded = lambda event, d=match_dir: self._clip(d / "clips", event["eventType"].lower())
+        recorder.on_recorded = lambda event, d=match_dir: self._on_recorded(event, d)
         self.watcher.on_game_change = self._on_game_change
         self.watcher.on_moment = lambda label, before, after, d=match_dir: self._clip(d / "clips", label, before, after)
         self._game_verifier = MatchVerifier(ctx["match"], home_first=self.home_first, aliases=self.team_aliases,
@@ -246,9 +246,23 @@ class MatchRunner:
                 return
             s = {"kind": s.get("kind")}
         event["confidence"] = confidence(s)
+        # When it happened (the goal banner, the fight prompt) or was seen, not when the waiting time ran out.
+        event["_at"] = q.suggestion.get("seenAt") or q.created_at
         self.recorder.record_event(event, note=f"Automaticky: {q.text}")
         self.watcher.questions.resolve(q.id, "answered", event["eventType"])
         self._say_event(event)
+
+    def _on_recorded(self, event: dict, match_dir: Path) -> None:
+        """Every recorded event (automatic or answered on the page): a black-box clip and a line in events.jsonl."""
+        now = self.watcher.now()
+        at = event.get("_at") or now
+        self._clip(match_dir / "clips", event["eventType"].lower(), at=at)
+        self.log.event(self.recorder.match_id if self.recorder else None, event, self._video_time(at))
+
+    def _video_time(self, at: float) -> float | None:
+        """Watcher time → seconds in the video file (None live)."""
+        pos = self.video.position if self.video else None
+        return None if pos is None else max(0.0, pos - (self.watcher.now() - at))
 
     def _say_event(self, event: dict) -> None:
         what = TYPE_NAMES.get(event["eventType"], event["eventType"]) + (" súpera" if event["isOpponent"] else "")
@@ -277,13 +291,15 @@ class MatchRunner:
 
     # ─── black box ────────────────────────────────────────────────────────
 
-    def _clip(self, folder: Path, label: str, before: float = 20.0, after: float = 10.0) -> None:
-        """Saves the picture around now (the moment an event was recognised) from the black box."""
+    def _clip(self, folder: Path, label: str, before: float = 20.0, after: float = 10.0, *,
+              at: float | None = None) -> None:
+        """Saves the picture around `at` (default now: the moment an event was recognised) from the black box."""
         if self.buffer is None:
             return
-        pos = self.video.position if self.video else None
+        at = self.watcher.now() if at is None else at
+        pos = self._video_time(at)
         stamp = format_time(pos).replace(":", "-") if pos is not None else f"{datetime.now():%H-%M-%S}"
-        self.buffer.clip(folder / f"{stamp}-{label}", self.watcher.now(), before=before, after=after)
+        self.buffer.clip(folder / f"{stamp}-{label}", at, before=before, after=after)
 
     # ─── housekeeping ─────────────────────────────────────────────────────
 

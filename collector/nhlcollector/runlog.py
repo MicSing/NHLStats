@@ -7,6 +7,8 @@ on it afterwards (a few MB, easy to send, unlike the recording itself):
   frames/          the frame whenever something changed (banner, score, period, teams), plus a sample
                    every `sample_every` seconds for checking the calibration
   summary.txt      per match: the events written, in game order
+  events.jsonl     every event written, with the time in the video when it happened: the label page
+                   (nhlcollector label VIDEO --run DIR) lists them for checking
 """
 from __future__ import annotations
 
@@ -72,6 +74,17 @@ class RunLog:
                 row["frame"] = name
             with open(self.dir / "readings.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def event(self, match_id: int | None, event: dict, t: float | None) -> None:
+        """Keeps a written event with the video time it happened at (t; None live)."""
+        row = {"t": round(t, 2) if t is not None else datetime.now().isoformat(timespec="seconds"),
+               "match": match_id, "type": event["eventType"], "opponent": event.get("isOpponent", False),
+               "subtype": event.get("eventSubtype"), "goalType": event.get("goalType"),
+               "period": event.get("period"), "clock": event.get("gameClock"), "display": event.get("_display"),
+               "fightOutcome": event.get("fightOutcome"), "confidence": event.get("confidence"),
+               "clientEventId": event.get("clientEventId")}
+        with self._lock, open(self.dir / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def summary(self, match: dict, items: list[dict], note: str | None = None) -> str:
         """Writes and returns the list of events written for a match."""
