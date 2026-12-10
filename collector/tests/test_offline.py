@@ -38,11 +38,43 @@ def test_exported_contexts_are_used_as_they_are(tmp_path):
     assert OfflineClient(path).context(105) == ctx
 
 
-def test_missing_file_writes_a_template(tmp_path):
-    path = tmp_path / "offline.json"
+def test_without_a_file_every_ring_colour_is_a_user_and_matches_come_from_the_screen(tmp_path):
+    c = load_or_template(None)
+    assert [u["name"] for u in c.users][:3] == ["červený", "oranžový", "žltý"] and c.learn_roster
+    match, home_first, note = c.match_for_teams(("ANA", "COL"))
+    assert (match["homeTeamShortName"], match["awayTeamShortName"], home_first) == ("COL", "ANA", False)
+    assert not c.context(match["id"])["hostedKnown"] and "z prvého gólu" in note
+    again, _, _ = c.match_for_teams(("ANA", "COL"))
+    assert again["id"] == match["id"]  # not played yet: the same match
+    other, _, _ = c.match_for_teams(("ANA", "COL"), exclude=[match["id"]])
+    assert other["id"] != match["id"]  # the same teams again later: a new match
+    unknown, _, note = c.match_for_teams(None, home_first=True)
+    assert unknown["homeTeamShortName"] == "?" and "nedali prečítať" in note
     with pytest.raises(SystemExit):
-        load_or_template(path)
-    assert OfflineClient(path).next_match()["id"] == 1  # the template itself is usable
+        load_or_template(tmp_path / "missing.json")
+
+
+def test_a_run_without_any_file_takes_whatever_match_is_on_screen(tmp_path):
+    client = OfflineClient(None)
+    script = [{**BOARD, "teams": "WIZ ITC"}] * 6 + [{**BOARD, "teams": "TOR MTL"}] * 12
+    frames = iter([jpeg(20) for _ in script])
+    clock = {"t": 1000.0}
+    watcher = FrameWatcher(lambda: next(frames, None), RegionStore(tmp_path / "r.json"),
+                           QuestionQueue(clock=lambda: clock["t"]), reader=FakeReader(script))
+    watcher.now = lambda: clock["t"]
+    watcher.teams_every = 1
+    said = []
+    runner = MatchRunner(client, watcher, NoCapture(), data_dir=tmp_path, log=RunLog(tmp_path, echo=said.append),
+                         apply=True, auto_after=5)
+    runner.start()
+    for _ in script:
+        watcher.tick()
+        clock["t"] += 1
+    first, second = runner.recorders[0].ctx["match"], runner.recorder.ctx["match"]
+    assert (first["homeTeamShortName"], first["awayTeamShortName"]) == ("ITC", "WIZ")  # away team on top
+    assert (second["homeTeamShortName"], second["awayTeamShortName"]) == ("MTL", "TOR")
+    assert runner.finished_ids == [first["id"]] and runner.watcher.home_first is False
+    assert any("Zistené z videa" in s for s in said)
 
 
 def test_a_run_without_backend_keeps_the_events_locally(tmp_path):

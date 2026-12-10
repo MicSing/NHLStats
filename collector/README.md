@@ -93,32 +93,32 @@ pošli tento priečinok a OCR sa doladí podľa neho.
 
 ### Test bez backendu (`--offline`)
 
-Na test nahrávky netreba NHLStats ani databázu:
+Na test nahrávky netreba NHLStats, databázu ani žiadny súbor. Všetko sa zistí z videa:
 
 ```bash
-nhlcollector --offline offline.json --video zapasy.mp4 --speed 0
+nhlcollector --offline --video zaznam.mp4 --speed 0
 ```
 
-Prvé spustenie vytvorí vzor `offline.json`. Doplň doň zápasy v poradí, v akom sú na nahrávke, ďalej
-používateľov (meno, post, farba krúžku) a súpisku hokejistov, s ktorými hráte. Podľa súpisky sa mená
-z bannerov priradia hráčom:
+- **Zápasy:** podľa tímov na scoreboarde. Tímy sa berú v poradí, v akom idú na zázname, a hostia sú
+  hore. Keď sa na obrazovke objavia iné tímy, začne sa ďalší zápas. Keď sa tímy nedajú prečítať, zápas
+  sa zapíše ako „? – ?“.
+- **Používatelia:** každá farba krúžku je jeden používateľ (*žltý*, *zelený*, *tyrkysový*, …). Krúžok je
+  používateľ, nikdy sa neurčuje podľa postu.
+- **Hráči:** meno, ktoré sa pod krúžkom prečíta dvakrát po sebe, sa stane hráčom toho krúžku. V logu sa
+  objaví „Nový hráč spod krúžku zelený: Roy“.
+- **Náš tím:** zistí sa z prvého gólu, ktorý dá hráč spod krúžku. V logu: „Zistené: náš tím COL (gól Roy
+  spod krúžku zelený)“. Dovtedy sa za náš berú domáci.
+- Góly hráčov, ktorých krúžok nebol videný, sa zapíšu s menom z bannera a poznámkou „(bez krúžku)“. Aj pri
+  góloch súpera zostane meno strelca z bannera.
 
-```json
-{
-  "hosted": "COL",
-  "users":  [{"userId": 1, "name": "Michal", "position": "C", "color": "yellow"}],
-  "roster": [{"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"}],
-  "matches": [{"id": 1, "home": "COL", "away": "ANA"}, {"id": 2, "home": "ANA", "away": "COL"}]
-}
-```
+Na konci každého zápasu je v `summary.txt` riadok *Zistené z videa*: náš tím a hráči pod každým krúžkom.
+Potom všetko skontroluj na videu (`nhlcollector label zaznam.mp4 --run collector-data/run-…`). Správne
+potvrdíš, zlé označíš a čo chýba, doplníš.
 
-`hosted` je tím, za ktorý hráte (podľa neho sa určí náš gól a gól súpera). Ak máš NHLStats aspoň raz
-po ruke, súbor s presnými údajmi stiahneš:
-`nhlcollector offline-export --match 101,102,103 --out offline.json`.
-
-Všetko ostatné beží rovnako: overenie tímov, automatické zápisy, čierna skrinka, výstup behu aj kontrola
-cez `nhlcollector label … --run …`. Udalosti sa iba nikam neposielajú. V `summary.txt` majú stav
-„uložené lokálne“.
+Kto chce, môže dať aj súbor s tým, čo už vie (`--offline offline.json`): mená používateľov s farbami
+(`users`), súpisku (`roster`), tím, za ktorý hráte (`hosted`), prípadne zoznam zápasov (`matches`).
+Súbor sa dá stiahnuť z NHLStats: `nhlcollector offline-export --match 101,102 --out offline.json`.
+S `--match` sa zápasy berú v poradí zo súboru.
 
 ### Celý postup: nechať to bežať a skontrolovať neskôr
 
@@ -221,8 +221,8 @@ periódy a času na hodinách). Gól v presilovke ukončí prvý dvojminútový 
 náš hráč sedí na trestnej lavici, mínus sa pripíše jeho používateľovi.
 
 Všetko je v `summary.txt` aj v `events.jsonl`. Polia: `who`, `assists`, `opponent`, `strength`
-(PP/SH/EV), `minusFor` (userId), `minus` (meno s farbou), `minutes`. Pri `--offline` sa farby berú
-z `users[].color` v offline súbore.
+(PP/SH/EV), `minusFor` (userId), `minus` (meno s farbou), `minutes`. Pri `--offline` bez súboru je
+používateľ priamo farba krúžku.
 
 Zatiaľ sa nerozpoznáva:
 - **Hity.** Hra ich neohlasuje nápisom. Značkuj ich na stránke `label` (H) a z tých značiek sa neskôr

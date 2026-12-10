@@ -392,3 +392,40 @@ def test_opponent_penalty_makes_our_goal_a_power_play_goal(tmp_path):
     assert s["whoLabel"] == "Michal (žltý, Nathan MacKinnon)"
     assert s["assistWho"] == ["Peter (zelený, Cale Makar)"]
     assert "presilovke" in goal.text
+
+
+def test_offline_learns_the_player_under_a_ring_and_our_team_from_his_goal(tmp_path):
+    # No roster and no idea which team is ours: the green ring's name becomes a player, and when he
+    # scores (the bottom row, away team on top) the bottom team is ours.
+    script = [
+        {"period": "1st", "clock": "10:00", "score": "0 0", "tag:green": "X ROY"},
+        {"period": "1st", "clock": "09:59", "score": "0 0", "tag:green": "X ROY"},
+        {"period": "1st", "clock": "09:58", "score": "0 0", "tag:green": "X ROY"},
+        {"period": "1st", "clock": "09:50", "score": None, "banner": "ROY\nGOAL[3]"},
+        {"period": "1st", "clock": "09:50", "score": "0 1"},
+        {"period": "1st", "clock": "09:50", "score": "0 1"},
+    ]
+    frames = []
+    for i, step in enumerate(script):
+        img = Image.open(io.BytesIO(frame_for(step, i)))
+        ImageDraw.Draw(img).rectangle((110, 70, 200, 125), fill=(225, 228, 232))
+        ImageDraw.Draw(img).ellipse((140, 90, 165, 100), outline=(40, 200, 60), width=1)
+        frames.append(jpeg(img))
+    it = iter(frames)
+    w = FrameWatcher(lambda: next(it), RegionStore(tmp_path / "r.json"), QuestionQueue(), reader=FakeReader(script))
+    w.context = {"match": {"homeTeamShortName": "COL", "awayTeamShortName": "ANA"}, "hostedIsHome": True,
+                 "hostedKnown": False, "learnRoster": True, "roster": [],
+                 "users": [{"userId": 4, "name": "zelený", "color": "green"}]}
+    w.home_first = False
+    w.user_colors = {4: "green"}
+    w.ring_every = 1
+    notes = []
+    w.on_note = notes.append
+    for _ in script:
+        w.tick()
+    assert [p["surname"] for p in w.context["roster"]] == ["Roy"] and w.ring_history == {4: ["Roy"]}
+    assert w.context["hostedKnown"] and w.context["hostedIsHome"]  # bottom row = home = COL
+    assert "náš tím COL" in w.side_note
+    q = w.questions.open()[0]
+    assert q.suggestion["kind"] == "goal" and q.suggestion["userId"] == 4
+    assert q.suggestion["whoLabel"] == "zelený (Roy)"

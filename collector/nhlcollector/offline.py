@@ -1,15 +1,21 @@
 """
-Running without NHLStats (--offline FILE): the matches, users and roster come from a local JSON file
-and the events stay in the run folder (summary.txt, events.jsonl). For testing on a recording.
+Running without NHLStats (--offline): the events stay in the run folder (summary.txt, events.jsonl).
 
-The file is either written by hand:
+With no file everything comes from the video: the matches from the teams on the scoreboard, a user for
+every ring colour (the user *is* the ring: "žltý", "zelený", …), the players from the names read under
+the rings, and which team is ours from the goal banners (a scorer seen under a ring scored for us).
+
+A file (--offline FILE) can add what is known:
 
   {
-    "hosted": "COL",                       # the team the users play as (optional; default: the home team)
+    "hosted": ["COL"],                     # the team(s) the users play as (optional; default: the home team)
     "users":  [{"userId": 1, "name": "Michal", "position": "C", "color": "yellow"}, ...],
     "roster": [{"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"}, ...],
-    "matches": [{"id": 1, "home": "COL", "away": "ANA"}, ...]      # in the order of the recording
+    "matches": [{"id": 1, "home": "COL", "away": "ANA"}, ...]      # optional, in any order
   }
+
+Without --match any match is taken as it comes on screen: the teams are read from the scoreboard, a
+listed match with those teams is used, else a new one is made up (the away team is the top row).
 
 or exported from NHLStats once (nhlcollector offline-export --match 101,102 --out offline.json): then
 it holds {"contexts": [...]}, exactly what the server would answer, and the run uses the real ids.
@@ -20,51 +26,99 @@ import json
 import sys
 from pathlib import Path
 
-TEMPLATE = {
-    "hosted": "COL",
-    "users": [
-        {"userId": 1, "name": "Hráč 1", "position": "C", "color": "yellow"},
-        {"userId": 2, "name": "Hráč 2", "position": "LD", "color": "green"},
-    ],
-    "roster": [
-        {"rosterPlayerId": 1, "firstName": "Nathan", "surname": "MacKinnon", "position": "C"},
-        {"rosterPlayerId": 2, "firstName": "Cale", "surname": "Makar", "position": "D"},
-    ],
-    "matches": [
-        {"id": 1, "home": "COL", "away": "ANA"},
-        {"id": 2, "home": "ANA", "away": "COL"},
-    ],
-}
+def color_users() -> list[dict]:
+    """A user for every ring colour: the ring is the user."""
+    from .rings import COLOR_NAMES_SK, NAMED_HUES
+
+    return [{"userId": i, "name": COLOR_NAMES_SK.get(c, c), "position": None, "color": c}
+            for i, c in enumerate(NAMED_HUES, 1)]
 
 
 class OfflineClient:
     """Stands in for NhlStatsClient: serves contexts from a file, keeps submitted events in memory."""
 
     offline = True
+    any_match = True  # without --match: whatever match comes on screen (see match_for_teams)
 
-    def __init__(self, path: Path):
-        data = json.loads(path.read_text(encoding="utf-8"))
+    def __init__(self, path: Path | None = None):
+        data = json.loads(path.read_text(encoding="utf-8")) if path else {}
         self.contexts: dict[int, dict] = {}
+        hosted = data.get("hosted") or []
+        self.hosted = [str(h).upper() for h in ([hosted] if isinstance(hosted, str) else hosted)]
+        self.users = data.get("users") or []
+        self.roster = data.get("roster") or []
         if "contexts" in data:
             for ctx in data["contexts"]:
                 self.contexts[int(ctx["match"]["id"])] = ctx
+            if not self.users and self.contexts:
+                first = next(iter(self.contexts.values()))
+                self.users, self.roster = first.get("users") or [], first.get("roster") or []
         else:
-            hosted = (data.get("hosted") or "").upper() or None
             for i, m in enumerate(data.get("matches") or [], 1):
-                home, away = str(m["home"]).upper(), str(m["away"]).upper()
                 mid = int(m.get("id", i))
-                self.contexts[mid] = {
-                    "match": {"id": mid, "seasonId": 0, "seasonName": "offline", "matchNumber": int(m.get("matchNumber", mid)),
-                              "homeTeamId": 0, "homeTeamShortName": home, "awayTeamId": 0, "awayTeamShortName": away,
-                              "homeScore": 0, "awayScore": 0, "completionType": "None", "matchDate": None},
-                    "hostedTeamId": None,
-                    "hostedIsHome": bool(m["hostedIsHome"]) if "hostedIsHome" in m else (hosted is None or hosted == home),
-                    "users": m.get("users", data.get("users") or []),
-                    "roster": m.get("roster", data.get("roster") or []),
-                }
-        if not self.contexts:
-            raise ValueError(f"V {path} nie sú žiadne zápasy (matches alebo contexts).")
+                ctx = self._context(mid, str(m["home"]).upper(), str(m["away"]).upper(), int(m.get("matchNumber", mid)))
+                if "hostedIsHome" in m:
+                    ctx["hostedIsHome"] = bool(m["hostedIsHome"])
+                ctx["users"], ctx["roster"] = m.get("users", self.users), m.get("roster", self.roster)
+                self.contexts[mid] = ctx
+        if not self.users:
+            self.users = color_users()  # nobody named: every ring colour is a user
+        # No roster: the players are learnt from the names read under the rings (the vision adds them).
+        self.learn_roster = not self.roster
         self.submitted: list[tuple[int, dict]] = []
+
+    def _hosted_is_home(self, home: str, away: str) -> bool | None:
+        """Whether the users play the home team; None when no hosted team is on screen (or none is set)."""
+        if home in self.hosted:
+            return True
+        if away in self.hosted:
+            return False
+        return None
+
+    def _context(self, mid: int, home: str, away: str, number: int) -> dict:
+        hosted_is_home = self._hosted_is_home(home, away)
+        return {
+            "match": {"id": mid, "seasonId": 0, "seasonName": "offline", "matchNumber": number,
+                      "homeTeamId": 0, "homeTeamShortName": home, "awayTeamId": 0, "awayTeamShortName": away,
+                      "homeScore": 0, "awayScore": 0, "completionType": "None", "matchDate": None},
+            "hostedTeamId": None,
+            "hostedIsHome": True if hosted_is_home is None else hosted_is_home,
+            "hostedKnown": hosted_is_home is not None,  # else decided from the first goal of a ring player
+            "learnRoster": getattr(self, "learn_roster", False),
+            "users": self.users,
+            "roster": self.roster,
+        }
+
+    def match_for_teams(self, teams: tuple[str, str] | None, *, exclude: list[int] | None = None,
+                        home_first: bool = False, aliases: dict | None = None) -> tuple[dict, bool, str | None]:
+        """
+        The match for the teams on the scoreboard (top row, bottom row): a listed one not played yet, else a
+        new one with the away team on top (as EA NHL shows it). Returns (match, home_first, a note or None).
+        With no teams read (None) the match is '? – ?' and `home_first` is kept.
+        """
+        from .matchcheck import compare
+
+        if teams:
+            for mid, c in self.contexts.items():
+                if mid in (exclude or []):
+                    continue
+                verdict = compare(teams, c["match"], home_first=True, aliases=aliases)
+                if verdict in ("ok", "swapped"):
+                    return c["match"], verdict == "ok", None
+            top, bottom = teams
+            home, away, home_first = bottom, top, False
+        else:
+            home = away = "?"
+        mid = max(self.contexts, default=0) + 1
+        ctx = self._context(mid, home, away, len(self.contexts) + 1)
+        self.contexts[mid] = ctx
+        note = None
+        if not teams:
+            note = "Tímy sa zo scoreboardu nedali prečítať: zápas zapisujem ako „? – ?“."
+        if not ctx["hostedKnown"]:
+            note = (note + " " if note else "") + ("Ktorý tím je náš, zistím z prvého gólu hráča spod krúžku "
+                                                    "(dovtedy beriem domácich).")
+        return ctx["match"], home_first, note
 
     # The NhlStatsClient interface the Collector uses.
     def whoami(self) -> dict:
@@ -94,12 +148,12 @@ class OfflineClient:
         pass
 
 
-def load_or_template(path: Path) -> OfflineClient:
-    """The offline client, or a template written to `path` (and an exit) when the file isn't there yet."""
+def load_or_template(path: Path | None) -> OfflineClient:
+    """The offline client: from the file when given, else everything from the video."""
+    if path is None:
+        return OfflineClient(None)
     if not path.exists():
-        path.write_text(json.dumps(TEMPLATE, ensure_ascii=False, indent=2), encoding="utf-8")
-        sys.exit(f"Vytvoril som vzor {path}: doplň zápasy z nahrávky (v poradí), používateľov a súpisku a spusti znova.\n"
-                 f"Alebo ho raz stiahni z NHLStats: nhlcollector offline-export --match 101,102 --out {path}")
+        sys.exit(f"Súbor {path} neexistuje. Bez súboru spusti iba --offline: všetko sa zistí z videa.")
     try:
         return OfflineClient(path)
     except (ValueError, KeyError, json.JSONDecodeError) as exc:

@@ -120,16 +120,19 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
-    parser.add_argument("--offline", type=Path, metavar="SUBOR",
-                        help="Bez NHLStats: zápasy, používatelia a súpiska zo súboru (JSON), udalosti iba do výstupu behu.")
+    parser.add_argument("--offline", nargs="?", const="", default=None, metavar="SUBOR",
+                        help="Bez NHLStats: všetko sa zistí z videa (tímy, krúžky, hráči), udalosti iba do výstupu "
+                             "behu. Voliteľný súbor (JSON) môže doplniť používateľov a súpisku.")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
-    if args.offline:
+    if args.offline is not None:
         from .offline import load_or_template
-        client = load_or_template(args.offline)
-        print(f"BEZ BACKENDU: zápasy zo súboru {args.offline} ({len(client.contexts)}), udalosti sa ukladajú iba "
-              "do výstupu behu (summary.txt, events.jsonl).")
+        client = load_or_template(Path(args.offline) if args.offline else None)
+        source = f"zo súboru {args.offline}" if args.offline else "z videa (krúžok = používateľ, hráči spod krúžkov)"
+        print(f"BEZ BACKENDU: používatelia a hráči {source}; zápasy podľa tímov na scoreboarde"
+              f"{' (v poradí z --match)' if args.match else ''}. Udalosti sa ukladajú iba do výstupu behu "
+              "(summary.txt, events.jsonl).")
     else:
         client = _connect(cfg, args)
 
