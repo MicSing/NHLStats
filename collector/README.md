@@ -18,11 +18,14 @@ Xbox ──HDMI──► capture karta ──USB──► OBS (stream/záznam, R
 
 ## Inštalácia
 
-Potrebuješ Python 3.11 alebo novší.
+Potrebuješ Python 3.11 alebo novší. Na Macu je `python3` zo systému (Xcode) často 3.9: vtedy
+`pip install -e` skončí chybou „editable mode currently requires a setuptools-based build“. Nainštaluj
+novší (`brew install python@3.12`) a venv vytvor ním.
 
 ```bash
 cd collector
-python -m venv .venv
+python3.12 -m venv .venv         # alebo iný Python 3.11+
+python -m pip install --upgrade pip
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[ocr]"         # Pillow + pytesseract; Tesseract nainštaluj zvlášť (časť OCR)
 cp config.example.toml config.toml
