@@ -127,6 +127,10 @@ class MatchRunner:
         self._game_verifier: MatchVerifier | None = None
         self._finish_pending = False
         self._lock = threading.RLock()
+        self._seen_teams: tuple[str, str] | None = None
+        self._seen_count = 0
+        self._board_ticks = 0
+        self.unknown_teams_after = 90  # analysed frames of a running game without readable teams
 
         watcher.on_teams = self.on_teams
         watcher.on_tick_done = self.on_tick_done
@@ -146,7 +150,34 @@ class MatchRunner:
         with self._lock:
             self._advance()
 
+    def _any_match(self) -> bool:
+        """Offline without --match: whatever match comes on screen, by the teams on the scoreboard."""
+        return self.match_ids is None and getattr(self.client, "any_match", False)
+
+    def _wait_any(self) -> None:
+        self.watcher.waiting = True
+        self.expected, self.state, self.error = None, "waiting", None
+        self._verifier = None
+        self._seen_teams, self._seen_count, self._board_ticks = None, 0, 0
+        if not self.verify or not self.watcher.ocr:
+            self._bind_any(None)
+            return
+        self.log.say("Čakám, kým sa na obrazovke začne zápas (berie sa ktorýkoľvek, tímy podľa scoreboardu)…")
+
+    def _bind_any(self, teams: tuple[str, str] | None) -> None:
+        match, home_first, note = self.client.match_for_teams(teams, exclude=self.finished_ids,
+                                                              home_first=self.home_first, aliases=self.team_aliases)
+        self.expected = match
+        if note:
+            self.log.say("  " + note)
+        self._bind(home_first)
+        if teams is None:
+            self._game_verifier = None  # unknown teams: a later reading isn't "another match"
+
     def _advance(self) -> None:
+        if self._any_match():
+            self._wait_any()
+            return
         try:
             expected = self._next_expected()
         except (httpx.HTTPError, ApiError) as exc:
@@ -179,7 +210,14 @@ class MatchRunner:
 
     def on_teams(self, teams: tuple[str, str] | None, period: str | None) -> None:
         with self._lock:
-            if self.state == "waiting" and self._verifier:
+            if self.state == "waiting" and self._any_match():
+                if period == "FINAL" or not teams or min(len(t) for t in teams) < 3 or teams[0] == teams[1]:
+                    return
+                self._seen_count = self._seen_count + 1 if teams == self._seen_teams else 1
+                self._seen_teams = teams
+                if self._seen_count >= 3:  # the same two teams three times: not an OCR slip
+                    self._bind_any(teams)
+            elif self.state == "waiting" and self._verifier:
                 if period == "FINAL":
                     return  # the last game's final screen, not the next match yet
                 verdict = self._verifier.feed(teams)
@@ -232,7 +270,8 @@ class MatchRunner:
         self.watcher.waiting = False
         mode = ("BEZ BACKENDU: udalosti ukladám iba do výstupu behu" if getattr(self.client, "offline", False)
                 else "zapisujem priamo do NHLStats" if self.apply else "TEST: posielam iba návrhy na potvrdenie")
-        self.log.say(f"✓ Začal sa zápas {describe(ctx['match'])} ({'doma' if ctx['hostedIsHome'] else 'vonku'}), {mode}.")
+        where = "náš tím zatiaľ neviem" if not ctx.get("hostedKnown", True) else "doma" if ctx["hostedIsHome"] else "vonku"
+        self.log.say(f"✓ Začal sa zápas {describe(ctx['match'])} ({where}), {mode}.")
         self.log.say("  Hráči: " + ", ".join(u["name"] + (f" [{u['position']}]" if u.get("position") else "")
                                            for u in ctx["users"]))
 
@@ -251,6 +290,13 @@ class MatchRunner:
 
     def on_tick_done(self) -> None:
         with self._lock:
+            if self.state == "waiting" and self._any_match():
+                g = self.watcher.game
+                # A running game whose teams can't be read (hazy picture): after a while take it as '? – ?'.
+                self._board_ticks = self._board_ticks + 1 if g.score is not None and g.clock and \
+                    g.period not in (None, "FINAL") else 0
+                if self._board_ticks >= self.unknown_teams_after:
+                    self._bind_any(None)
             if self.state == "active":
                 self._auto_answer()
             if self._finish_pending:
@@ -300,6 +346,18 @@ class MatchRunner:
         self.watcher.questions.resolve(q.id, "answered", event["eventType"])
         self._say_event(event)
 
+    def _found_in_video(self, ctx: dict) -> str | None:
+        """Offline from the video: what was found out (our team, the players under each ring) to confirm."""
+        if not ctx.get("learnRoster") and ctx.get("hostedKnown", True) and not self.watcher.ring_history:
+            return None
+        w = self.watcher
+        names = {u["userId"]: u["name"] for u in ctx["users"]}
+        rings = "; ".join(f"{names.get(uid, uid)}: {', '.join(players)}" for uid, players in w.ring_history.items())
+        side = w.side_note or ("Náš tím som nezistil (žiadny gól hráča spod krúžku), bral som domácich"
+                               if not ctx.get("hostedKnown", True) else None)
+        parts = [x for x in (side, f"Krúžky – {rings}" if rings else "Krúžky som nevidel") if x]
+        return "Zistené z videa: " + ". ".join(parts) + "."
+
     def _log_open_fight(self, q) -> None:
         """A fight whose winner couldn't be seen: not written (it needs an outcome), but kept in events.jsonl."""
         s = q.suggestion
@@ -341,6 +399,9 @@ class MatchRunner:
         if dropped:
             note = (note + " " if note else "") + f"Nezodpovedané otázky bez tipu: {dropped}."
         recorder.flush()
+        found = self._found_in_video(recorder.ctx)
+        if found:
+            note = (note + " " if note else "") + found
         self.log.say(self.log.summary(recorder.ctx["match"], recorder.outbox.items, note))
         self.finished_ids.append(recorder.match_id)
         self.recorder = None
@@ -372,8 +433,9 @@ class MatchRunner:
                 self._auto_answer(force=True)
                 self.watcher.questions.dismiss_all("koniec videa")
                 self.recorder.flush()
+                found = self._found_in_video(self.recorder.ctx)
                 self.log.say(self.log.summary(self.recorder.ctx["match"], self.recorder.outbox.items,
-                                              "Video skončilo pred koncom zápasu."))
+                                              "Video skončilo pred koncom zápasu." + (" " + found if found else "")))
                 self.recorder = None
             self.state = "done"
             if self.buffer is not None:
