@@ -250,6 +250,11 @@ class MatchRunner:
                 self.log.say(f"  Otázku „{q.text}“ sa nepodarilo zapísať: {exc}")
                 self.watcher.questions.resolve(q.id, "dismissed", str(exc))
                 return
+            s = {**{"kind": s.get("kind")}, **{k: s[k] for k in ("scorerLabel", "assistLabels") if k in s}}
+        if s.get("scorerLabel") and not event.get("userId"):
+            # Who scored is known, but not whose ring: keep the names for the person checking it.
+            event["_display"] = ("strelec bez používateľa (krúžok ho nevidel): " + s["scorerLabel"]
+                                 + (", asist. " + ", ".join(s["assistLabels"]) if s.get("assistLabels") else ""))
             s = {"kind": s.get("kind")}
         event["confidence"] = confidence(s)
         # When it happened (the goal banner, the fight prompt) or was seen, not when the waiting time ran out.

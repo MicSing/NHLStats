@@ -207,7 +207,7 @@ class FrameWatcher:
     * period and clock: OCR of the scoreboard, so every event gets its exact time, period
       changes / overtime / shootout are recorded automatically and FINAL proposes the match end;
     * banner: OCR of goal and shootout banners, matched against the roster to suggest the scorer,
-      the assists and, through the user's position, the user.
+      the assists and, through the ring the player was last seen under, the user.
 
     Anything the app is unsure about becomes a question on the page with its guess pre-filled.
     """
@@ -467,7 +467,7 @@ class FrameWatcher:
         Remembers who the console controls. The box disappears during banners and replays, so the
         last reading is the player who had the puck before the goal. A name counts after two equal reads.
         """
-        from .ocr import find_controlled, parse_controlled, user_for_player
+        from .ocr import find_controlled, parse_controlled
 
         c = parse_controlled(text)
         if not c:
@@ -483,16 +483,16 @@ class FrameWatcher:
         player = find_controlled(c, self.context.get("roster", []))
         users = self.context.get("users", [])
         mem_uid = self._user_by_memory(player["rosterPlayerId"]) if player else None
+        # Who: the console's own user, else the ring the player was last seen under. Never by position:
+        # users swap players (a bad line change, a game glitch).
         user = next((u for u in users if u["userId"] == self.controlled_user_id), None) \
-            or next((u for u in users if u["userId"] == mem_uid), None) \
-            or (user_for_player(player, users) if player else None)
+            or next((u for u in users if u["userId"] == mem_uid), None)
         self.controlled = {
             "key": key, "at": now, "number": c["number"],
             "label": f"{player['firstName']} {player['surname']}" if player else f"{c['number']} {c['initial']}. {c['surname']}",
             "rosterPlayerId": player["rosterPlayerId"] if player else None,
             "userId": user["userId"] if user else None,
-            "userSure": bool(user) and (self.controlled_user_id is not None or mem_uid is not None
-                                        or user_for_player(player, users) is not None),
+            "userSure": bool(user),
         }
 
     # ─── calibration ───────────────────────────────────────────────────────
@@ -570,14 +570,15 @@ class FrameWatcher:
         if self.on_moment:
             self.on_moment("fight", self.fights.window + 5, 5)
         users = self.context.get("users", [])
-        by_name = next((x for n in r["names"] if (x := self._resolve(n)) and x.get("userId")), None)
+        # One of the two names in the corner is ours (on the roster); the other is the opponent.
+        by_name = next((x for n in r["names"] if (x := self._resolve(n)) and x.get("rosterPlayerId")), None)
+        # Who: the ring seen in the fight, else the ring that player's name was last read under.
         uid = r["userId"] if r["userId"] is not None else (by_name or {}).get("userId")
         user = next((u for u in users if u["userId"] == uid), None)
         if user is None:
-            return  # no ring and no name of ours: not our users' fight (or not a fight at all)
-        # The player: the name in the corner if it is this user's, else the last name read under their ring.
-        player_id = by_name["rosterPlayerId"] if by_name and by_name.get("userId") == uid else \
-            (self.user_players.get(uid) or {}).get("rosterPlayerId") or (by_name or {}).get("rosterPlayerId")
+            return  # no ring of ours: not our users' fight (or not a fight at all)
+        # The player: the name last read under that ring, else our name from the corner.
+        player_id = (self.user_players.get(uid) or {}).get("rosterPlayerId") or (by_name or {}).get("rosterPlayerId")
         outcome = r["outcome"]
         suggestion = {"kind": "fight", "userId": uid, "rosterPlayerId": player_id, "fightOutcome": outcome,
                       "userSure": r["userId"] is not None, "clock": self.game.clock, "seenAt": r["at"]}
@@ -622,11 +623,9 @@ class FrameWatcher:
                 if other != uid and mem["rosterPlayerId"] == pid:
                     del self.user_players[other]  # a player is skated by one user at a time
 
-    def _user_by_memory(self, roster_player_id, seconds: float = 300) -> int | None:
-        """The user who was last seen skating with this hockey player (by ring colour)."""
-        now = self.now()
-        hits = [(m["at"], uid) for uid, m in self.user_players.items()
-                if m["rosterPlayerId"] == roster_player_id and now - m["at"] < seconds]
+    def _user_by_memory(self, roster_player_id) -> int | None:
+        """The user whose ring this hockey player's name was last read under (only the last name per ring counts)."""
+        hits = [(m["at"], uid) for uid, m in self.user_players.items() if m["rosterPlayerId"] == roster_player_id]
         return max(hits)[1] if hits else None
 
     def _controlled_before(self, at: float, seconds: float = 30) -> dict | None:
@@ -664,16 +663,17 @@ class FrameWatcher:
 
     def _resolve(self, name: str) -> dict | None:
         """A name from a banner → {"userId", "rosterPlayerId", "label"}: roster surname first, then aliases."""
-        from .ocr import find_players, match_alias, user_for_player
+        from .ocr import find_players, match_alias
 
         players = find_players(name, self.context.get("roster", []))
         if players:
             p = players[0]
             users = self.context.get("users", [])
-            # Who skated with this player: alias > ring colour memory > the only user at that position.
+            # Who skated with this player: an alias set in config.toml, else the ring the player's name was
+            # last read under. Never by position: users swap players (a bad line change, a game glitch).
             alias = match_alias(name, self.aliases)
             uid = (alias or {}).get("userId") or self._user_by_memory(p["rosterPlayerId"])
-            user = next((u for u in users if u["userId"] == uid), None) if uid else user_for_player(p, users)
+            user = next((u for u in users if u["userId"] == uid), None) if uid else None
             return {"userId": user["userId"] if user else None, "rosterPlayerId": p["rosterPlayerId"],
                     "label": f"{p['firstName']} {p['surname']}", "userSure": user is not None}
         alias = match_alias(name, self.aliases)
@@ -716,13 +716,16 @@ class FrameWatcher:
             if scorer.get("source") == "controlled":
                 s["scorerSource"] = "controlled"
             # One player can be named twice (gamertag and surname): keep each once, never the scorer.
-            assists, seen = [], {scorer["rosterPlayerId"]}
+            assists, labels, seen = [], [], {scorer["rosterPlayerId"]}
             for n in assist_names:
                 r = self._resolve(n)
-                if r and r["userId"] and r["rosterPlayerId"] not in seen:
+                if r and r["rosterPlayerId"] not in seen:
                     seen.add(r["rosterPlayerId"])
-                    assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
+                    labels.append(r["label"])
+                    if r["userId"]:  # an assist counts only for a user seen with that player (ring)
+                        assists.append({"userId": r["userId"], "rosterPlayerId": r["rosterPlayerId"]})
             s["assists"] = assists[:2]
+            s["assistLabels"] = labels[:2]
         return s
 
     def _goal_text(self, s: dict, home: int, away: int) -> str:

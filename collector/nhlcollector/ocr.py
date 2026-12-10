@@ -112,20 +112,6 @@ def _fuzzy_find(text: str, word: str) -> int:
     return -1
 
 
-def user_for_player(player: dict, users: list[dict]) -> dict | None:
-    """The only user playing this player's position (C → C user, D → LD/RD user), else None."""
-    positions = {x.strip().upper() for x in (player.get("position") or "").split(",") if x.strip()}
-    if not positions:
-        return None
-
-    def matches(u: dict) -> bool:
-        pos = (u.get("position") or "").upper()
-        return pos in positions or (pos in ("LD", "RD") and "D" in positions)
-
-    candidates = [u for u in users if matches(u)]
-    return candidates[0] if len(candidates) == 1 else None
-
-
 class TesseractReader:
     """Crops a region, cleans it up and runs Tesseract on it. `available` is False without Tesseract."""
 
