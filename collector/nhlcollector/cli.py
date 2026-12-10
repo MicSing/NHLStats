@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 from pathlib import Path
@@ -13,7 +14,7 @@ from .config import load_config
 from .obs import ObsBridge
 from .outbox import Outbox
 from .session import CommandError
-from .ocr import TesseractReader
+from .ocr import ParallelReader, TesseractReader
 from .runlog import RunLog
 from .runner import MatchRunner, configure_watcher
 from .video import VideoBridge, VideoSource, format_time, parse_time
@@ -122,6 +123,9 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
+    parser.add_argument("--ocr-threads", type=int, default=4,
+                        help="Koľko čítaní textu naraz (jadrá procesora); 1 = jedno po druhom. OBS potrebuje "
+                             "zvyšok, takže nedávaj viac ako polovicu jadier.")
     parser.add_argument("--offline", nargs="?", const="", default=None, metavar="SUBOR",
                         help="Bez NHLStats: všetko sa zistí z videa (tímy, krúžky, hráči), udalosti iba do výstupu "
                              "behu. Voliteľný súbor (JSON) môže doplniť používateľov a súpisku.")
@@ -156,7 +160,9 @@ def run(argv: list[str] | None = None) -> None:
         else:
             print(f"OBS nepripojené ({bridge.error}), bez obrazu sa dá zapisovať iba ručne.")
 
-    reader = TesseractReader()
+    # Each Tesseract on one core: several run at once (--ocr-threads) and the rest stays free for OBS.
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+    reader = ParallelReader(TesseractReader(), threads=args.ocr_threads)
     questions = QuestionQueue()
     watcher = FrameWatcher(bridge.grab_frame, RegionStore(cfg.data_dir / "regions.json"), questions, reader=reader)
     watcher.count_goals = True  # the score by counting goals (digit pictures), not by reading the digits

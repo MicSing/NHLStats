@@ -81,7 +81,7 @@ def test_parse_banner_ea_goal_and_assists():
     # as Tesseract actually read it from the screenshot
     assert parse_banner("PITTS]\nGOAL IT]") == {"type": "goal", "names": ["PITTS"]}
     assert parse_banner("WZRD, GOGUEN\nASSISTS") == {"type": "assists", "names": ["WZRD", "GOGUEN"]}
-    assert parse_banner("UNASSISTED") == {"type": "assists", "names": []}
+    assert parse_banner("UNASSISTED") == {"type": "assists", "names": [], "unassisted": True}
     # another recording: GOAL[3] read as GOALS), a mark of the scorer's photo after the name
     assert parse_banner("ROY r\nGOALS)") == {"type": "goal", "names": ["ROY"]}
 
@@ -161,3 +161,65 @@ def test_parse_clock_last_minute_with_tenths():
     assert parse_clock("0.4") == "00:00"
     assert parse_clock("12:34") == "12:34"
     assert parse_clock("1234") == "12:34"
+
+
+def test_find_players_with_a_name_cut_at_the_end_of_the_banner():
+    roster = [{"rosterPlayerId": 7, "firstName": "Artturi", "surname": "Lehkonen"},
+              {"rosterPlayerId": 74, "firstName": "Nick", "surname": "Blankenburg"},
+              {"rosterPlayerId": 3, "firstName": "Nathan", "surname": "MacKinnon"},
+              {"rosterPlayerId": 73, "firstName": "Nazem", "surname": "Kadri"}]
+    assert [p["rosterPlayerId"] for p in find_players("MACKINNON, LEHKONE", roster)] == [3, 7]
+    assert [p["rosterPlayerId"] for p in find_players("NELSON, BLANKENBUF", roster)] == [74]
+    assert find_players("BURNS, KAD", roster) == []  # three letters are too few to tell
+
+
+from nhlcollector.ocr import parse_panel  # noqa: E402
+
+
+def test_parse_line_panel_as_read_from_the_recording():
+    assert parse_panel("COL\n\nLW B.NELSON\n\nC  N.KADRI b\nRW V.NICHUSHKIN. ~\nWO? Ey") == \
+        {"LW": ("B", "NELSON"), "C": ("N", "KADRI"), "RW": ("V", "NICHUSHKIN")}
+    assert parse_panel("che\nLW 8. NELSON\n\nC WN.KADRI\n\nRW V. NICHUSHKIN\n\nWw") == \
+        {"LW": ("B", "NELSON"), "C": ("N", "KADRI"), "RW": ("V", "NICHUSHKIN")}
+    assert parse_panel("COL\nLD S. GIRARD\nRD C. MAKAR\nDEF 1") == {"LD": ("S", "GIRARD"), "RD": ("C", "MAKAR")}
+    # a penalty-kill unit with two forwards: no complete line
+    assert parse_panel("COL\nLW L. O'CONNOR\nC J. DRURY\nPKF 1") == {"LW": ("L", "O'CONNOR"), "C": ("J", "DRURY")}
+    assert parse_panel("STAGGERED ~\n080 an ad\nDEFENSIVE PRESSURE") == {}
+
+
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from nhlcollector.ocr import ParallelReader  # noqa: E402
+
+
+class SlowReader:
+    available = True
+    error = None
+
+    def __init__(self):
+        self.threads = set()
+
+    def read(self, image, region, mode):
+        self.threads.add(threading.get_ident())
+        time.sleep(0.05)
+        return f"{region.name}:{mode}"
+
+
+def test_parallel_reader_reads_prefetched_regions_at_once_with_the_same_results():
+    from PIL import Image
+
+    from nhlcollector.vision import Region
+    slow = SlowReader()
+    r = ParallelReader(slow, threads=4)
+    img = Image.new("RGB", (64, 64))
+    regions = [Region(n, "", 0.1 * i, 0.1, 0.1, 0.1) for i, n in enumerate(("period", "clock", "score", "teams"))]
+    start = time.monotonic()
+    r.prefetch(img, [(g, "line") for g in regions])
+    results = [r.read(img, g, "line") for g in regions]
+    assert results == ["period:line", "clock:line", "score:line", "teams:line"]
+    assert time.monotonic() - start < 0.15  # four 50 ms reads at once, not 200 ms
+    assert len(slow.threads) > 1
+    # not prefetched, or another frame: read right away
+    assert r.read(Image.new("RGB", (64, 64)), regions[0], "line") == "period:line"
+    r.close()

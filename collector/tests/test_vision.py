@@ -722,3 +722,96 @@ def test_a_short_end_screen_read_once_ends_the_match_when_it_agrees(tmp_path):
     for _ in script:
         w.tick()
     assert ("final", "P3") in changes
+
+
+def test_line_panel_at_a_faceoff_puts_the_players_under_the_position_rings(tmp_path):
+    roster = [{"rosterPlayerId": 6, "firstName": "Brock", "surname": "Nelson", "position": "C"},
+              {"rosterPlayerId": 73, "firstName": "Nazem", "surname": "Kadri", "position": "C"},
+              {"rosterPlayerId": 8, "firstName": "Valeri", "surname": "Nichushkin", "position": "RW"},
+              {"rosterPlayerId": 5, "firstName": "Cale", "surname": "Makar", "position": "D"},
+              {"rosterPlayerId": 33, "firstName": "Taylor", "surname": "Makar", "position": "LW"}]
+    users = [{"userId": 1, "name": "Tommy", "color": "red"}, {"userId": 2, "name": "Janko", "color": "yellow"},
+             {"userId": 3, "name": "Majlo", "color": "blue"}, {"userId": 5, "name": "Miso", "color": "green"}]
+    script = [{"period": "1st", "clock": "13:20", "score": "1 1", "panel": "COL\n\nLW B.NELSON\n\nC  N.KADRI b\nRW V.NICHUSHKIN. ~"},
+              {"period": "1st", "clock": "13:20", "score": "1 1"}]
+    w, _ = watcher_with(script, tmp_path, seen=None)
+    w.context = {"users": users, "roster": roster, "hostedIsHome": True}
+    w.user_colors = {u["userId"]: u["color"] for u in users}
+    for _ in script:
+        w.tick()
+    assert {uid: m["rosterPlayerId"] for uid, m in w.user_players.items()} == {3: 6, 2: 73, 1: 8}
+    assert w._user_by_memory(73) == 2
+
+
+def test_an_incomplete_panel_assigns_nobody(tmp_path):
+    roster = [{"rosterPlayerId": 35, "firstName": "Logan", "surname": "O'Connor", "position": "RW"},
+              {"rosterPlayerId": 16, "firstName": "Jack", "surname": "Drury", "position": "C"}]
+    users = [{"userId": 1, "name": "Tommy", "color": "red"}, {"userId": 2, "name": "Janko", "color": "yellow"},
+             {"userId": 3, "name": "Majlo", "color": "blue"}]
+    script = [{"period": "1st", "clock": "16:08", "score": "1 0", "panel": "COL\nLW L. O'CONNOR\nC J. DRURY\nPKF 1"}]
+    w, _ = watcher_with(script, tmp_path, seen=None)
+    w.context = {"users": users, "roster": roster, "hostedIsHome": True}
+    w.user_colors = {u["userId"]: u["color"] for u in users}
+    w.tick()
+    assert w.user_players == {}
+
+
+def test_goal_card_over_the_scorer_names_him_when_the_banner_is_missed(tmp_path):
+    # The big GOAL banner top left, then the card floating over the scorer ('GOAL N. MACKINNON C#29'),
+    # replays, and the new score; the banner with the scorer's name was never read.
+    script = [{"period": "2nd", "clock": "11:30", "score": "1 1"}, {"period": "2nd", "clock": "11:23", "score": "1 1"},
+              {"period": "2nd", "banner": "GOAL"}, {"period": "2nd", "card": "aie nen"},
+              {"period": "2nd", "card": "GOAL N. MACKINNON C#29 Mae"}] \
+        + [{"period": "2nd"}] * 30 + [{"period": "2nd", "clock": "11:23", "score": "2 1"}] * 2
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    s = w.questions.open()[0].suggestion
+    assert s["rosterPlayerId"] == 1 and s["userId"] == 10
+
+
+def test_an_assist_cut_to_three_letters_is_the_only_player_starting_so(tmp_path):
+    w = FrameWatcher(lambda: None, RegionStore(tmp_path / "r.json"), QuestionQueue())
+    w.context = {"users": [], "roster": [{"rosterPlayerId": 73, "firstName": "Nazem", "surname": "Kadri"},
+                                         {"rosterPlayerId": 31, "firstName": "Brett", "surname": "Kulak"}]}
+    assert w._resolve("KAD")["rosterPlayerId"] == 73
+    assert w._resolve("K") is None
+
+
+def test_assists_banner_read_on_the_frames_between(tmp_path):
+    # Analysed once a second, five frames a second come in: the one-second assists banner is read in between.
+    script = [{"period": "2nd", "clock": "15:45", "score": "0 0"}, {"period": "2nd", "clock": "15:40", "score": "0 0"},
+              {"period": "2nd", "clock": "15:40", "score": "1 0"}, {"period": "2nd", "clock": "15:40", "score": "1 0"},
+              {"period": "2nd", "banner": "MACKINNON\nGOAL[3]"}, {"period": "2nd", "banner": "ASSIST"}]
+    w, _ = watcher_with(script, tmp_path)
+    clock = [0.0]
+    w.now = lambda: clock[0]
+    for _ in script:
+        w.tick()
+        clock[0] += 1
+    w.reader.current = {"banner": "MAKAR\nASSISTS"}
+    w._burst_banner(frame_for({"banner": "x ASSIST"}, 9))
+    s = w.questions.open()[0].suggestion
+    assert s["rosterPlayerId"] == 1 and s["assists"] == [{"userId": 11, "rosterPlayerId": 2}]
+
+
+def test_a_name_tag_under_a_ring_is_not_the_goal_card(tmp_path):
+    script = [{"period": "2nd", "clock": "11:30", "score": "1 1"}, {"period": "2nd", "clock": "11:23", "score": "1 1"},
+              {"period": "2nd", "banner": "GOAL"}, {"period": "2nd", "card": "PRESSURE MAKAR aie"}]
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    assert not any(b.get("card") for b in w.parsed_banners)
+
+
+def test_a_worse_later_read_of_the_goal_banner_does_not_hide_the_scorer(tmp_path):
+    script = [{"period": "2nd", "clock": "12:30", "score": "0 0"}, {"period": "2nd", "clock": "12:26", "score": "0 0"},
+              {"period": "2nd", "clock": "12:26", "score": "1 0"}, {"period": "2nd", "clock": "12:26", "score": "1 0"},
+              {"period": "2nd", "banner": "MACKINNON AS\nGOAL[3]"}, {"period": "2nd", "banner": "M .\nGOAL"}]
+    w, _ = watcher_with(script, tmp_path)
+    for _ in script:
+        w.tick()
+    assert w.questions.open()[0].suggestion["rosterPlayerId"] == 1

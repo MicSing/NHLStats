@@ -51,12 +51,14 @@ class ObsBridge:
         scene = self._client.get_current_program_scene()
         return getattr(scene, "current_program_scene_name", None) or getattr(scene, "scene_name")
 
-    def grab_frame(self, width: int = 960, height: int = 540) -> bytes | None:
+    def grab_frame(self, width: int | None = None, height: int | None = None) -> bytes | None:
         """JPEG of the current program output, for the live preview and the detectors."""
         if self._client is None:
             return None
+        width = width or getattr(self.cfg, "grab_width", 1920)
+        height = height or getattr(self.cfg, "grab_height", 1080)
         with self._lock:
-            resp = self._client.get_source_screenshot(self._program_scene(), "jpg", width, height, 75)
+            resp = self._client.get_source_screenshot(self._program_scene(), "jpg", width, height, 80)
         data: str = getattr(resp, "image_data")
         return base64.b64decode(data.split(",", 1)[1] if data.startswith("data:") else data)
 

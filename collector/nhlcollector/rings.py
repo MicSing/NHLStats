@@ -47,9 +47,13 @@ def _components(mask) -> list[tuple[int, int, int, int, int]]:
     w, _ = mask.size
     data = bytearray(mask.tobytes())
     out = []
-    for i, val in enumerate(data):
-        if not val:
-            continue
+    size = len(data)
+    i = -1
+    while True:
+        # Jump to the next white pixel in C (bytearray.find) instead of looking at every pixel in Python.
+        i = data.find(255, i + 1)
+        if i < 0:
+            break
         stack, data[i] = [i], 0
         x0 = y0 = 10 ** 9
         x1 = y1 = n = 0
@@ -58,7 +62,7 @@ def _components(mask) -> list[tuple[int, int, int, int, int]]:
             x, y = j % w, j // w
             x0, y0, x1, y1, n = min(x0, x), min(y0, y), max(x1, x), max(y1, y), n + 1
             for k in (j - 1, j + 1, j - w, j + w):
-                if 0 <= k < len(data) and data[k] and abs(k % w - x) <= 1:
+                if 0 <= k < size and data[k] and abs(k % w - x) <= 1:
                     data[k] = 0
                     stack.append(k)
         out.append((x0, y0, x1, y1, n))

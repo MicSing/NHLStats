@@ -278,6 +278,19 @@ class MatchRunner:
         self.log.say(f"✓ Začal sa zápas {describe(ctx['match'])} ({where}), {mode}.")
         self.log.say("  Hráči: " + ", ".join(u["name"] + (f" [{u['position']}]" if u.get("position") else "")
                                            for u in ctx["users"]))
+        self._start_first_period()
+
+    def _start_first_period(self) -> None:
+        """
+        The Collector runs from the start of the match: once it is recognised, the 1st period has begun,
+        unless the scoreboard already showed a later period or a clock well into one.
+        """
+        state = (self.watcher.readings or {}).get("state") or {}
+        clock = state.get("clock")
+        secs = int(clock[:2]) * 60 + int(clock[3:]) if clock else None
+        if self.watcher.game.period is None and state.get("period") in (None, "P1") and (secs is None or secs >= 15 * 60):
+            self.watcher.game.period = "P1"
+            self._on_game_change("period", "P1")
 
     # ─── during the match ─────────────────────────────────────────────────
 
