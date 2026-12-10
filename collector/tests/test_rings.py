@@ -50,3 +50,15 @@ def test_real_frame_green_and_cyan_rings_with_names():
     spots = find_rings(img, {c: NAMED_HUES[c] for c in ("green", "cyan")})
     names = {c: tag_name(reader.read(img, Region("t", "", *box), "tag")) for c, box in spots.items()}
     assert names == {"green": "DISPOSABLE", "cyan": "SANDERSON"}
+
+
+@pytest.mark.skipif(not reader.available, reason="Tesseract nie je nainštalovaný")
+def test_hazy_frame_rings_found_by_their_stamina_bars():
+    # Blue COLTON, red (pinkish on this video) ROY and cyan NEWS; LANDESKOG's ring is hidden behind
+    # an opponent, so its colour can't be told and it is left out rather than guessed.
+    img = Image.open(Path(__file__).parent / "fixtures" / "ea2_rings.webp").convert("RGB")
+    colors = {c: NAMED_HUES[c] for c in ("blue", "red", "yellow", "green", "cyan")}
+    spots = find_rings(img, colors)
+    assert {"blue", "red", "cyan"} <= set(spots)
+    names = {c: tag_name(reader.read(img, Region("t", "", *spots[c]), "tag")) for c in ("blue", "red")}
+    assert names == {"blue": "COLTON", "red": "ROY"}

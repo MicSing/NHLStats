@@ -74,6 +74,8 @@ def describe_event(s: dict) -> str | None:
         parts.append(("súper " if kind == "opp_goal" else "") + STRENGTH_NAMES[s["strength"]])
     if s.get("minusLabels"):
         parts.append("mínus: " + ", ".join(s["minusLabels"]))
+    if s.get("sideUnknown"):
+        parts.append("NEISTÉ: nezistil som, ktorý tím je náš (beriem domácich)")
     return " · ".join(parts) or None
 
 
@@ -87,6 +89,8 @@ def local_details(s: dict) -> dict:
 def confidence(suggestion: dict) -> str:
     """How sure the app is about an event it recorded on its own."""
     kind = suggestion.get("kind", "")
+    if suggestion.get("sideUnknown"):
+        return "Low"
     if kind.startswith("opp_"):
         return "High"
     if kind == "fight":
@@ -310,6 +314,8 @@ class MatchRunner:
         now = self.watcher.now()
         for q in self.watcher.questions.open():
             if q.suggestion and (force or now - q.created_at >= self.auto_after):
+                if q.suggestion.get("sideUnknown") and not force:
+                    continue  # which team is ours isn't known yet: the goal waits (written at the end if never)
                 if q.suggestion.get("kind") == "fight" and not q.suggestion.get("fightOutcome"):
                     if force:
                         self._log_open_fight(q)

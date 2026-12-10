@@ -40,7 +40,7 @@ def test_exported_contexts_are_used_as_they_are(tmp_path):
 
 def test_without_a_file_every_ring_colour_is_a_user_and_matches_come_from_the_screen(tmp_path):
     c = load_or_template(None)
-    assert [u["name"] for u in c.users][:3] == ["červený", "oranžový", "žltý"] and c.learn_roster
+    assert [u["name"] for u in c.users] == ["modrý", "červený", "žltý", "zelený", "tyrkysový"] and c.learn_roster
     match, home_first, note = c.match_for_teams(("ANA", "COL"))
     assert (match["homeTeamShortName"], match["awayTeamShortName"], home_first) == ("COL", "ANA", False)
     assert not c.context(match["id"])["hostedKnown"] and "z prvého gólu" in note

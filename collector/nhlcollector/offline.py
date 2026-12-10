@@ -26,12 +26,15 @@ import json
 import sys
 from pathlib import Path
 
+RING_COLORS = ("blue", "red", "yellow", "green", "cyan")  # EA NHL's five rings (yellow may look orange)
+
+
 def color_users() -> list[dict]:
     """A user for every ring colour: the ring is the user."""
-    from .rings import COLOR_NAMES_SK, NAMED_HUES
+    from .rings import COLOR_NAMES_SK
 
-    return [{"userId": i, "name": COLOR_NAMES_SK.get(c, c), "position": None, "color": c}
-            for i, c in enumerate(NAMED_HUES, 1)]
+    return [{"userId": i, "name": COLOR_NAMES_SK[c], "position": None, "color": c}
+            for i, c in enumerate(RING_COLORS, 1)]
 
 
 class OfflineClient:
