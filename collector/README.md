@@ -132,6 +132,11 @@ S Tesseractom appka sama číta skóre, čas a tretinu a bannery gólov:
 2. `pip install -e ".[ocr]"`
 3. Po spustení stránka ukáže, čo appka prečítala (časť *OCR*). Ak čísla nesedia, dolaď oblasti v kalibrácii.
 
+**Automatická kalibrácia.** Na rôznych nahrávkach býva scoreboard posunutý o pár pixelov, a to stačí na
+to, aby sa číslica orezala. Keď sa čas alebo skóre niekoľkokrát po sebe neprečítajú, Collector skúsi
+oblasti scoreboardu posúvať po 4 px a nechá posun, pri ktorom sa čas aj skóre prečítajú. V logu sa
+objaví „Oblasti scoreboardu som nastavil automaticky (posun …)“ a oblasti sa uložia.
+
 Čo z toho vyplýva:
 
 - Každá udalosť dostane presný čas a tretinu. Zmena tretiny, predĺženie, nájazdy a koniec zápasu sa zapíšu samé.
@@ -139,7 +144,10 @@ S Tesseractom appka sama číta skóre, čas a tretinu a bannery gólov:
 - **Ovládaný hráč (voliteľné):** niektoré herné režimy ukazujú vľavo dole box s číslom a menom ovládaného hráča. Ak ho máte, zapni `[vision] controlled_box = true`; appka ho potom stále číta. Keď banner strelca nemá alebo ho neprečíta, navrhne hráča, ktorý bol ovládaný tesne pred gólom.
 - **Farby používateľov:** každý post má predvolenú farbu krúžku (C žltá, LD zelená, RD tyrkysová, LW modrá, RW červená). V sezóne ju môžeš používateľovi zmeniť (záložka *Používatelia*) a v detaile zápasu ešte raz len pre ten zápas. Collector dostane výslednú farbu s kontextom zápasu; výnimku pre jeden počítač dáš do `config.toml` v časti `[colors]`.
 - Meno v banneri hľadá na súpiske sezóny. Používateľa určí podľa farieb, a keď ich nepozná, podľa pozície. Ak banner ukazuje prezývky, nastav ich v `config.toml` v časti `[aliases]`.
-- Ak scoreboard ukazuje hostí hore a domácich dole, nastav `[vision] home_first = false`.
+- Ktorý riadok scoreboardu patrí ktorému tímu, Collector zistí zo skratiek tímov pri overení zápasu.
+  `[vision] home_first` je iba predvoľba (napr. pre `--no-verify`).
+- Banner gólu a asistencií ukazuje čas **uplynutý** v tretine (13:13), scoreboard čas **zostávajúci**
+  (6:47). Čas udalosti sa preto berie z posledného času prečítaného so skóre na obrazovke.
 - V nájazdoch sa pri góle z bannera opýta, či skóroval náš hráč, a predvyplní ho.
 
 Všetko sú len návrhy: na stránke ich potvrdíš alebo opravíš a v NHLStats ich ešte schváli admin.

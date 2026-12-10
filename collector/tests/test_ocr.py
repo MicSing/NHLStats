@@ -28,6 +28,7 @@ def test_parse_period():
     assert parse_period("OT") == "OT"
     assert parse_period("Shootout") == "SO"
     assert parse_period("FINAL/OT") == "FINAL"
+    assert parse_period("IND") == "P2" and parse_period("aND") == "P2" and parse_period("D") is None
     assert parse_period("") is None
 
 
@@ -88,6 +89,8 @@ def test_parse_banner_ea_goal_and_assists():
     assert parse_banner("PITTS]\nGOAL IT]") == {"type": "goal", "names": ["PITTS"]}
     assert parse_banner("WZRD, GOGUEN\nASSISTS") == {"type": "assists", "names": ["WZRD", "GOGUEN"]}
     assert parse_banner("UNASSISTED") == {"type": "assists", "names": []}
+    # another recording: GOAL[3] read as GOALS), a mark of the scorer's photo after the name
+    assert parse_banner("ROY r\nGOALS)") == {"type": "goal", "names": ["ROY"]}
 
 
 def test_parse_banner_one_line_goal_lists_scorer_first():

@@ -237,6 +237,13 @@ class FrameWatcher:
         self.fights = FightTracker(window=25.0)
         self.fight_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0, clock=lambda: self.now())
         self._fight_reread_at: float | None = None
+        # Automatic calibration of the scoreboard regions (autocal.py) when the clock or the score stop reading.
+        self.autocal = True
+        self.autocal_after = 5      # analysed frames in a row with a bad read before trying
+        self.autocal_pause = 30     # analysed frames between two tries
+        self._misses = 0
+        self._autocal_at = -10 ** 9
+        self.on_note: Callable[[str], None] | None = None  # messages for the log
         # A moment worth a black-box clip that is not an event yet (a fight being decided): (label, before, after).
         self.on_moment: Callable[[str, float, float], None] | None = None
         # Black box (blackbox.FrameBuffer): every frame is kept for a few seconds; frames come in faster
@@ -378,6 +385,8 @@ class FrameWatcher:
         raw_period = r.read(image, self.regions.get("period"), "period")
         raw_clock = r.read(image, self.regions.get("clock"), "clock")
         raw_teams = self._read_teams(image)
+        self._ticks += 1
+        self._check_calibration(image, bool(parse_clock(raw_clock) and parse_teams(raw_teams)))
         period = parse_period(raw_period)
         self.readings = {"period": raw_period, "clock": raw_clock, "teams": raw_teams,
                          "state": {"period": period, "clock": parse_clock(raw_clock), "score": None}}
@@ -398,12 +407,12 @@ class FrameWatcher:
         banner_text = None
         now = self.now()
         if self.banner_detector.feed(signature(image, self.regions.get("banner"))) or self.banner_detector.baseline is None:
-            banner_text = r.read(image, self.regions.get("banner"), "text")
+            banner_text = r.read(image, self.regions.get("banner"), "banner")
             # Banners slide in: read once more when it has settled.
             self._banner_reread_at = now + 1.5
         elif self._banner_reread_at and now >= self._banner_reread_at:
             self._banner_reread_at = None
-            banner_text = r.read(image, self.regions.get("banner"), "text")
+            banner_text = r.read(image, self.regions.get("banner"), "banner")
         if banner_text:
             self.banners.append((now, banner_text))
             self.banners = [(t, x) for t, x in self.banners if now - t < 30]
@@ -417,7 +426,12 @@ class FrameWatcher:
 
         raw_teams = self._read_teams(image) if self.on_teams and self._ticks % self.teams_every == 0 else None
 
-        changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock), parse_score(raw_score))
+        score = parse_score(raw_score)
+        self._check_calibration(image, bool(parse_clock(raw_clock)) and (score is not None or banner_text is not None
+                                                                        or bool(self._recent_banner_text(5))))
+        # A banner covering the scoreboard (goal, assists, penalty) shows the time *elapsed* in the period,
+        # the scoreboard the time left; the clock is stopped then anyway, so it is read only with the score.
+        changes = self.game.feed(parse_period(raw_period), parse_clock(raw_clock) if score else None, score)
         self.readings = {
             "period": raw_period, "clock": raw_clock, "score": raw_score, "controlled": raw_controlled,
             "teams": raw_teams or self.readings.get("teams"),
@@ -480,6 +494,30 @@ class FrameWatcher:
             "userSure": bool(user) and (self.controlled_user_id is not None or mem_uid is not None
                                         or user_for_player(player, users) is not None),
         }
+
+    # ─── calibration ───────────────────────────────────────────────────────
+
+    def _check_calibration(self, image, read_ok: bool) -> None:
+        """After a few bad reads in a row, fits the scoreboard regions to the picture (see autocal.py)."""
+        self._misses = 0 if read_ok else self._misses + 1
+        if not self.autocal or self._misses < self.autocal_after or self._ticks - self._autocal_at < self.autocal_pause:
+            return
+        from .autocal import calibrate
+
+        self._autocal_at = self._ticks
+        result = calibrate(image, self.reader)
+        if not result:
+            return
+        regions, (dx, dy) = result
+        changed = any(abs(self.regions.get(n).x - r.x) > 1e-4 or abs(self.regions.get(n).y - r.y) > 1e-4
+                      for n, r in regions.items())
+        if not changed:
+            return
+        for name, r in regions.items():
+            self.regions.update(name, r.x, r.y, r.w, r.h)
+        self._misses = 0
+        if self.on_note:
+            self.on_note(f"Oblasti scoreboardu som nastavil automaticky (posun {dx:+d}, {dy:+d} px pri 1080p).")
 
     # ─── fights ───────────────────────────────────────────────────────────
 

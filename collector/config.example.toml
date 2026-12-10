@@ -22,7 +22,8 @@ replay_buffer = true
 data_dir = "collector-data"
 
 [vision]
-# The scoreboard lists the home team first (top row or left). Set false if it shows the away team first.
+# The scoreboard lists the home team first (top row or left). Only a default: when the match is checked,
+# the team abbreviations tell which row is whose.
 home_first = true
 # Some game modes show the controlled player bottom left ('33 H. DISPOSABLE'). Off by default.
 controlled_box = false

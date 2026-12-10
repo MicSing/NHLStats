@@ -62,6 +62,16 @@ def _components(mask) -> list[tuple[int, int, int, int, int]]:
     return out
 
 
+def _share(mask, box) -> float:
+    """Share of white pixels of a mask inside a box (clipped to the mask)."""
+    w, h = mask.size
+    x0, y0, x1, y1 = max(box[0], 0), max(box[1], 0), min(box[2], w), min(box[3], h)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    data = mask.crop((x0, y0, x1, y1)).tobytes()
+    return data.count(255) / len(data)
+
+
 def find_rings(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[str, tuple[float, float, float, float]]:
     """
     For each colour, where its name tag probably is, as (x, y, w, h) fractions of the frame:
@@ -75,8 +85,12 @@ def find_rings(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[st
     small = image.convert("RGB").resize((WORK_WIDTH, max(int(H / scale), 1)))
     sw, sh = small.size
     hue, sat, val = small.convert("HSV").split()
-    vivid = ImageChops.multiply(sat.point(lambda p: 255 if p > 45 else 0),
+    # Rings are thin and lose colour in video compression: a low saturation threshold, with the
+    # crowd (just as colourful) ruled out by requiring ice around the ring.
+    vivid = ImageChops.multiply(sat.point(lambda p: 255 if p > 25 else 0),
                                 val.point(lambda p: 255 if p > 90 else 0))
+    ice = ImageChops.multiply(sat.point(lambda p: 255 if p < 35 else 0),
+                              val.point(lambda p: 255 if p > 110 else 0))
     found = {}
     for name, ranges in colors.items():
         band = None
@@ -87,10 +101,15 @@ def find_rings(image, colors: dict[str, tuple[tuple[int, int], ...]]) -> dict[st
         best = None
         for x0, y0, x1, y1, n in _components(mask):
             bw, bh = x1 - x0 + 1, y1 - y0 + 1
-            if not (25 <= bw <= 90 and 10 <= bh <= 40 and 1.6 <= bw / bh <= 4.5 and n / (bw * bh) < 0.75):
+            # A ring is a hollow ellipse; the stamina bar under every ring is a filled arc (fill > 0.7).
+            if not (25 <= bw <= 100 and 10 <= bh <= 45 and 1.2 <= bw / bh <= 4.5 and n / (bw * bh) < 0.7):
                 continue
             if y0 < sh * 0.10 or y1 > sh * 0.90:
                 continue  # scoreboard / controlled-player box
+            if y1 > sh * 0.74 and (x1 < sw * 0.14 or x0 > sw * 0.86):
+                continue  # the line-change panels in the bottom corners
+            if _share(ice, (x0 - bw // 2, y0 - bh // 2, x1 + bw // 2, y1 + bh // 2)) < 0.5:
+                continue  # not on the ice: the crowd, the benches, the boards
             if best is None or n > best[4]:
                 best = (x0, y0, x1, y1, n)
         if best:
