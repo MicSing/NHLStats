@@ -894,3 +894,27 @@ def test_end_screen_with_a_misread_digit_ends_the_match_without_a_goal(tmp_path)
         w.tick()
     assert ("final", "P3") in changes
     assert w.game.score == (5, 1) and w.questions.open() == []
+
+
+def test_the_line_panel_outweighs_name_tags_read_later(tmp_path):
+    w = FrameWatcher(lambda: None, RegionStore(tmp_path / "r.json"), QuestionQueue())
+    w.context = {"users": [], "roster": []}
+    w._panel_owner = {73: 2}                 # the panel put Kadri at C: yellow (Janko)
+    w.now = lambda: 400.0
+    w._ring_reads = [(390.0, 5, 73)] * 6     # later, green's tag was read as KADRI six times
+    assert w._user_by_memory(73) == 2
+
+
+def test_a_bare_surname_on_the_ice_is_not_the_penalised_player(tmp_path):
+    # Name tags under the rings show bare surnames ('TOEWS'); the penalty screens show 'N. KADRI', '91 N. KADRI',
+    # 'NAZEM KADRI' or 'KADRI C91'.
+    roster = [{"rosterPlayerId": 73, "firstName": "Nazem", "surname": "Kadri"},
+              {"rosterPlayerId": 17, "firstName": "Devon", "surname": "Toews"}]
+    board = {"period": "2nd", "score": "1 0"}
+    script = [{**board, "clock": "16:14"}] + [{**board, "clock": "16:08", "pp_bottom": "POWER PLAY 2:00"}] * 2 \
+        + [{"period": "2nd", "card": "TOEWS MANSON"}, {"period": "2nd", "card": "TRIPPING 91 N. KADRI PENALTY 2:00"}]
+    w, _ = watcher_with(script, tmp_path, seen=None)
+    w.context = {"users": [], "roster": roster, "hostedIsHome": True}
+    for _ in script:
+        w.tick()
+    assert w.questions.open()[0].suggestion["rosterPlayerId"] == 73

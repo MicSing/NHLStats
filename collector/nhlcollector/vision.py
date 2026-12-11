@@ -50,6 +50,7 @@ DEFAULT_REGIONS = [
     Region("pause", "Pauza / prestávka (hlavička)", 0.012, 0.055, 0.260, 0.028),
     # Bottom left at a faceoff: our line ('COL / LW B. NELSON / C N. KADRI / RW V. NICHUSHKIN / FWD 2').
     Region("panel", "Formácia (panel vľavo dole)", 0.0, 0.73, 0.172, 0.27),
+    Region("panel_right", "Formácia (panel vpravo dole)", 0.855, 0.73, 0.145, 0.27),
     # Bottom left: number and name of the player the console is controlling ('33 H. DISPOSABLE').
     Region("controlled", "Ovládaný hráč", 0.040, 0.920, 0.110, 0.042),
 ]
@@ -268,8 +269,8 @@ class FrameWatcher:
         from .fight import FightTracker
         self.fights = FightTracker(window=25.0)
         self.fight_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0, clock=lambda: self.now())
-        self.panel_detector = ChangeDetector(threshold=8.0, confirm_frames=1, cooldown=2.0, clock=lambda: self.now())
-        self._panel_rereads: list[float] = []
+        self._panel_detectors: dict[str, ChangeDetector] = {}
+        self._panel_rereads: dict[str, list[float]] = {}
         self._card_until = 0.0  # look for the goal card over the scorer until then
         self._banner_burst_until = 0.0  # read the banner on every frame until then (the assists banner)
         self._penalty_card: tuple[int, float] | None = None  # (question, until): look for the penalised player
@@ -307,6 +308,7 @@ class FrameWatcher:
         self._tag_candidates: dict[int, tuple] = {}
         self._tag_votes: dict[int, list] = {}  # userId → the last name tag readings under the ring
         self._ring_reads: list[tuple[float, int, int]] = []  # (time, userId, rosterPlayerId) of every matched tag read
+        self._panel_owner: dict[int, int] = {}  # rosterPlayerId → userId, from the line panels (the surest)
         self.ring_labels: dict[int, dict] = {}  # userId → where the ring is now and what was read (the page)
         self._after_seek = False
         self._teams_seen = False  # the team rows were read at least once: new scores are checked against them
@@ -378,7 +380,7 @@ class FrameWatcher:
         self._score_question = None
         self.controlled, self._controlled_candidate = None, None
         self.user_players, self._tag_candidates, self._tag_votes = {}, {}, {}
-        self._ring_reads = []
+        self._ring_reads, self._panel_owner = [], {}
         self.ring_history, self.side_note = {}, None
         from .strength import Strength
         self.strength = Strength()
@@ -910,11 +912,16 @@ class FrameWatcher:
         text = self.reader.read(image, Region("card", "", 0.0, 0.0, 1.0, 1.0), "card") or ""
         roster = self.context.get("roster", [])
         player = None
-        for word in re.findall(r"[A-Z][A-Z'’\-]{3,}", text.upper()):
+        upper = text.upper()
+        # Only as the penalty screens write it: a first name ('NAZEM'), or a surname after an initial or a
+        # number ('N. KADRI', '91 N. KADRI') or before one ('KADRI C91'). A bare surname is a name tag on the ice.
+        for m in re.finditer(r"([A-Z][A-Z'’\-]{3,})", upper):
+            word, before, after = m.group(1), upper[max(0, m.start() - 4):m.start()], upper[m.end():m.end() + 5]
             k = _key(word)
-            by_surname = {p["rosterPlayerId"]: p for p in roster if _key(p["surname"]).startswith(k)}
             by_first = {p["rosterPlayerId"]: p for p in roster if _key(p.get("firstName") or "") == k}
-            for found in (by_surname, by_first):
+            marked = re.search(r"(\b[A-Z]\s*[.,]|\d)\s*$", before) or re.match(r"\W{0,2}[A-Z]{0,2}#?\d", after)
+            by_surname = {p["rosterPlayerId"]: p for p in roster if _key(p["surname"]).startswith(k)} if marked else {}
+            for found in (by_first, by_surname):
                 if len(found) == 1:
                     player = next(iter(found.values()))
                     break
@@ -935,18 +942,27 @@ class FrameWatcher:
     # ─── line panel ───────────────────────────────────────────────────────
 
     def _read_panel(self, image, now: float) -> str | None:
-        """The line panel shows for about three seconds at a faceoff: read it when the corner changes and just after."""
-        region = self.regions.get("panel")
-        first = self.panel_detector.baseline is None
-        if self.panel_detector.feed(signature(image, region)) or first:
-            self._panel_rereads = [now + 0.9, now + 1.9]
-        elif not (self._panel_rereads and now >= self._panel_rereads[0]):
-            return None
-        else:
-            self._panel_rereads = [t for t in self._panel_rereads if t > now]
-        text = self.reader.read(image, region, "panel")
-        self._on_panel(text, now)
-        return text
+        """
+        The line panels show for about three seconds at a faceoff, the away team's bottom left and the home
+        team's bottom right: both are read when their corner changes and just after; _on_panel keeps ours.
+        """
+        texts = []
+        for name in ("panel", "panel_right"):
+            region = self.regions.get(name)
+            detector = self._panel_detectors.setdefault(name, ChangeDetector(threshold=8.0, confirm_frames=1,
+                                                                            cooldown=2.0, clock=lambda: self.now()))
+            rereads = self._panel_rereads.setdefault(name, [])
+            first = detector.baseline is None
+            if detector.feed(signature(image, region)) or first:
+                self._panel_rereads[name] = [now + 0.9, now + 1.9]
+            elif rereads and now >= rereads[0]:
+                self._panel_rereads[name] = [t for t in rereads if t > now]
+            else:
+                continue
+            text = self.reader.read(image, region, "panel")
+            self._on_panel(text, now)
+            texts.append(text or "")
+        return " | ".join(texts) if texts else None
 
     def _on_panel(self, text: str | None, now: float) -> None:
         """
@@ -979,6 +995,7 @@ class FrameWatcher:
                         del self.user_players[other]
                 self.user_players[uid] = {"rosterPlayerId": pid, "label": player_label(player), "at": now}
                 self._ring_reads += [(now, uid, pid)] * 4  # the panel is surer than a name tag read on the ice
+                self._panel_owner[pid] = uid
                 seen = self.ring_history.setdefault(uid, [])
                 if player_label(player) not in seen:
                     seen.append(player_label(player))
@@ -1189,6 +1206,9 @@ class FrameWatcher:
         """
         from collections import Counter
 
+        if roster_player_id in self._panel_owner:
+            # The line panel put him at a position, and each user keeps one position all match: that ring.
+            return self._panel_owner[roster_player_id]
         now = self.now()
         votes = Counter(uid for at, uid, pid in self._ring_reads if pid == roster_player_id and now - at <= RING_MEMORY)
         if votes:
@@ -1251,6 +1271,9 @@ class FrameWatcher:
             self._new_goal = False
 
     def _score_change(self, change, frame: bytes) -> None:
+        # The scorer's banner comes with the new score (at the faceoff after the replays) and slides by in
+        # about two seconds: read the banner on every frame now.
+        self._banner_burst_until = self.now() + 8
         (old_first, old_second), (first, second) = change
         if first + second <= old_first + old_second:
             return  # a correction or replay, not a new goal

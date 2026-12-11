@@ -161,8 +161,13 @@ class TesseractReader:
                 words = [d["text"][i].strip() for i in range(len(d["text"]))
                          if d["text"][i].strip() and float(d["conf"][i]) > 40]
                 return " ".join(words)
-            if mode == "panel":  # the line panel bottom left: grey letters on dark glass, several lines
-                return self._tess.image_to_string(clean_crop(crop, scale=2), config="--psm 6").strip()
+            if mode == "panel":  # a line panel: grey letters on dark glass; two cleanings, each finds other lines
+                from PIL import ImageOps
+
+                gray = ImageOps.grayscale(crop)
+                inverted = ImageOps.invert(gray.resize((gray.width * 3, gray.height * 3)))
+                return (self._tess.image_to_string(clean_crop(crop, scale=2), config="--psm 6").strip() + "\n#\n"
+                        + self._tess.image_to_string(inverted, config="--psm 6").strip())
             if mode == "strip":  # 'POWER PLAY 2:00' next to the scoreboard; reads best cleaned at 3x
                 return self._tess.image_to_string(tight(clean_crop(crop, scale=3)), config="--psm 7").strip()
             if mode == "tag":  # small name tag under a player's ring
@@ -410,7 +415,7 @@ def tight(clean, border: int = 10):
 
 # ─── banners ───────────────────────────────────────────────────────────────
 
-_GOAL_LINE = re.compile(r"\bG[O0Q]{1,2}ALS?\b|\bG[O0Q]{1,2}AL[\[(|I1]|SCORES|GÓL", re.I)
+_GOAL_LINE = re.compile(r"\b[GQ6][O0Q]{1,2}ALS?\b|\b[GQ6][O0Q]{1,2}AL[\[(|I1]|SCORES|GÓL", re.I)  # 'QOALItH' is GOAL[11]
 _ASSIST_LINE = re.compile(r"ASS[I1l]ST", re.I)
 _PENALTY_LINE = re.compile(r"PENALTY|MINOR|MAJOR|TRIPPING|HOOKING|SLASHING|ROUGHING|INTERFERENCE|HOLDING", re.I)
 _UNASSISTED = re.compile(r"UNASSISTED", re.I)
@@ -443,9 +448,9 @@ def parse_banner(text: str | None) -> dict | None:
     names: list[str] = []
     for i, ln in enumerate(lines):
         if i == keyword_line:
-            ln = re.sub(r"G[O0Q]{1,2}AL\s*(?:[\[(|{]\s*\w{1,2}\s*[\])|}]?|\w{1,2}\s*[\])|}])", "GOAL", ln, flags=re.I)  # 'GOAL[1]'
+            ln = re.sub(r"[GQ6][O0Q]{1,2}AL\s*(?:[\[(|{]\s*\w{1,2}\s*[\])|}]?|\w{1,2}\s*[\])|}])", "GOAL", ln, flags=re.I)  # 'GOAL[1]'
             # 'GOAL MACKINNON Assist: MAKAR' on one line: keep what follows the keyword
-            ln = ",".join(re.split(r"G[O0Q]{1,2}AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
+            ln = ",".join(re.split(r"[GQ6][O0Q]{1,2}AL\S*|ASS[I1l]STS?:?|SCORES", ln, flags=re.I))
             if kind == "penalty":  # 'SMITH HOOKING 2 MIN': the infraction and its minutes aren't names
                 ln = ",".join(re.split(_PENALTY_LINE.pattern + r"|\d+\s*(?:MIN\w*|:00)?", ln, flags=re.I))
         for part in re.split(r"[,;/]", ln):
@@ -548,7 +553,8 @@ def resolve_aliases(raw: dict, users: list[dict], roster: list[dict]) -> tuple[l
 
 
 _PANEL_LINE = re.compile(r"^\W*(LW|RW|LD|RD|C)\b[\s.]*([^\s.,]{1,2})\s*[.,]\s*([A-Z][A-Z'’\-]{2,})")
-_INITIAL_FIX = {"8": "B", "0": "O", "1": "I", "5": "S", "6": "G"}
+_INITIAL_FIX = {"8": "B", "0": "O", "1": "I", "5": "S", "6": "G", "€": "C"}
+_PANEL_NAME = re.compile(r"(\S)\s*[.,]\s*([A-Z][A-Z'’\-]{2,})\b")
 
 
 def parse_panel(text: str | None) -> dict[str, tuple[str, str]]:
@@ -558,14 +564,27 @@ def parse_panel(text: str | None) -> dict[str, tuple[str, str]]:
     so a complete line has all three forwards (or both defencemen).
     """
     out: dict[str, tuple[str, str]] = {}
-    for line in fold(text or "").upper().splitlines():
-        m = _PANEL_LINE.match(line.strip())
-        if not m:
-            continue
-        pos, initial, surname = m.groups()
-        initial = _INITIAL_FIX.get(initial[-1], initial[-1])  # 'WN.KADRI': a mark read before the initial
-        if len(initial) == 1 and initial.isalpha() and pos not in out:
-            out[pos] = (initial, surname.replace("’", "'").strip("'-"))
+    for block in re.split(r"\n\s*#\s*\n", fold(text or "").upper()):  # several reads of one panel
+        found: dict[str, tuple[str, str]] = {}
+        names: list[tuple[str, str]] = []
+        for line in block.splitlines():
+            m = _PANEL_LINE.match(line.strip())
+            if m:
+                pos, initial, surname = m.groups()
+                initial = _INITIAL_FIX.get(initial[-1], initial[-1])  # 'WN.KADRI': a mark read before the initial
+                if pos not in found:
+                    found[pos] = (initial if initial.isalpha() else "", surname.replace("’", "'").strip("'-"))
+            n = _PANEL_NAME.search(line)
+            if n:
+                initial = _INITIAL_FIX.get(n.group(1), n.group(1))
+                names.append((initial if initial.isalpha() else "", n.group(2).replace("’", "'").strip("'-")))
+        # No position labels read (the home panel's are faint): three names are LW, C, RW top to bottom.
+        if not found and len(names) == 3:
+            found = dict(zip(("LW", "C", "RW"), names))
+        elif not found and len(names) == 2 and re.search(r"\bDEF\b|\bDEF\s*\d", block):
+            found = dict(zip(("LD", "RD"), names))
+        for pos, value in found.items():
+            out.setdefault(pos, value)
     return out
 
 

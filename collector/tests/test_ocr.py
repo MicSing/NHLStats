@@ -229,3 +229,17 @@ def test_parallel_reader_reads_prefetched_regions_at_once_with_the_same_results(
 def test_parse_five_on_three_strip():
     assert parse_strip("5ON3 1:02") == ("pp2", 62)
     assert parse_strip("5 ON 3 1:45") == ("pp2", 105)
+
+
+def test_goal_banner_with_goal_misread_as_qoal():
+    assert parse_banner("NECAS\nQOALItH") == {"type": "goal", "names": ["NECAS"]}
+
+
+def test_parse_panel_without_position_labels_uses_the_order():
+    # the home panel bottom right: names right-aligned, the faint LW/C/RW not read
+    assert parse_panel("COL\n'  &. COLTON\n6. LANDESKOG\nN. ROY\nFWO 3") == \
+        {"LW": ("", "COLTON"), "C": ("G", "LANDESKOG"), "RW": ("N", "ROY")}
+    assert parse_panel("col\n'  &. COLTON\n&. LANDESKOG") == {}  # two of three: which one is missing?
+    # two reads of the same panel (two ways of cleaning it), separated by '#'
+    assert parse_panel("nv\nLW P. ENGVALL\nRW A. DOGLAIR\n#\nLW P. ENGVALL\nC  €.CIZIKAS\nRW A. DUCLAIR") == \
+        {"LW": ("P", "ENGVALL"), "C": ("C", "CIZIKAS"), "RW": ("A", "DOGLAIR")}
