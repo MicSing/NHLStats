@@ -158,7 +158,7 @@ public class MatchStatsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetLastPlayedDateAsync_ReturnsDateOfLatestCompletedMatch()
+    public async Task GetRecentPlayedDatesAsync_ReturnsLatestGameNightsNewestFirst()
     {
         var home = new Team { Name = "Home", ShortName = "HOM" };
         var away = new Team { Name = "Away", ShortName = "AWY" };
@@ -174,22 +174,24 @@ public class MatchStatsServiceTests : IDisposable
         };
         _db.Matches.AddRange(
             M(1, new DateTime(2026, 12, 4, 20, 0, 0), CompletionType.RegularTime),
+            M(6, new DateTime(2026, 12, 4, 22, 0, 0), CompletionType.Overtime),
+            M(7, new DateTime(2026, 11, 27, 20, 0, 0), CompletionType.RegularTime),
             M(2, new DateTime(2026, 12, 11, 21, 30, 0), CompletionType.Shootout),
             M(3, new DateTime(2026, 12, 18, 20, 0, 0), CompletionType.None),
             M(4, new DateTime(2026, 12, 19, 20, 0, 0), CompletionType.InProgress),
             M(5, null, CompletionType.Overtime));
         await _db.SaveChangesAsync();
 
-        var result = await _service.GetLastPlayedDateAsync();
+        var result = await _service.GetRecentPlayedDatesAsync(2);
 
-        result.Should().Be(new DateOnly(2026, 12, 11));
+        result.Should().Equal(new DateOnly(2026, 12, 11), new DateOnly(2026, 12, 4));
     }
 
     [Fact]
-    public async Task GetLastPlayedDateAsync_ReturnsNullWhenNothingWasPlayed()
+    public async Task GetRecentPlayedDatesAsync_ReturnsEmptyWhenNothingWasPlayed()
     {
-        var result = await _service.GetLastPlayedDateAsync();
+        var result = await _service.GetRecentPlayedDatesAsync(2);
 
-        result.Should().BeNull();
+        result.Should().BeEmpty();
     }
 }

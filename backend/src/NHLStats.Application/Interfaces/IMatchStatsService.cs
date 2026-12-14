@@ -12,6 +12,6 @@ public interface IMatchStatsService
     Task<IEnumerable<PeriodPlusMinusDto>> GetWeeklyPlusMinusTrendAsync(int desiredWeeks = 6);
     Task<List<PeriodPlusMinusDto>> BuildWeeklyPeriodsAsync(int seasonId);
 
-    /// <summary>Date of the latest finished match in any season (the last played game night), or null.</summary>
-    Task<DateOnly?> GetLastPlayedDateAsync();
+    /// <summary>Dates of the latest played game nights (days with a finished match, any season), newest first.</summary>
+    Task<IReadOnlyList<DateOnly>> GetRecentPlayedDatesAsync(int count);
 }

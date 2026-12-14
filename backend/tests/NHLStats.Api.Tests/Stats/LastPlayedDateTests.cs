@@ -20,5 +20,7 @@ public class LastPlayedDateTests : ApiTestBase
         var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
         body.TryGetProperty("lastPlayedDate", out var value).Should().BeTrue();
         value.ValueKind.Should().BeOneOf(JsonValueKind.Null, JsonValueKind.String);
+        body.TryGetProperty("previousPlayedDate", out var previous).Should().BeTrue();
+        previous.ValueKind.Should().BeOneOf(JsonValueKind.Null, JsonValueKind.String);
     }
 }

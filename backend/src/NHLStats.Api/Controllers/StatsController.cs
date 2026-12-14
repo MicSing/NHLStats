@@ -145,14 +145,16 @@ public class StatsController : ControllerBase
 
     /// <summary>GET /api/stats/last-played-date</summary>
     /// <remarks>
-    /// Date of the last played game night (latest finished match), or null. The frontend shows
-    /// release notes only once a game night has been played on or after their date.
+    /// Dates of the last and the previous played game night (days with a finished match), or null.
+    /// The frontend shows only release notes from the last played week: dated after the previous
+    /// game night and on or before the last one.
     /// </remarks>
     [HttpGet("last-played-date")]
     public async Task<IActionResult> GetLastPlayedDate()
     {
-        var date = await _matchStats.GetLastPlayedDateAsync();
-        return Ok(new { lastPlayedDate = date?.ToString("yyyy-MM-dd") });
+        var dates = await _matchStats.GetRecentPlayedDatesAsync(2);
+        string? Format(int i) => dates.Count > i ? dates[i].ToString("yyyy-MM-dd") : null;
+        return Ok(new { lastPlayedDate = Format(0), previousPlayedDate = Format(1) });
     }
 
     /// <summary>GET /api/stats/earnings-by-season</summary>

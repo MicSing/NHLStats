@@ -290,7 +290,7 @@ const mockExpenses = [
 export const handlers = [
     // Release notes gate
     rest.get(`${BASE}/api/stats/last-played-date`, (_req, res, ctx) =>
-        res(ctx.json({ lastPlayedDate: null })),
+        res(ctx.json({ lastPlayedDate: null, previousPlayedDate: null })),
     ),
 
     // Auth
