@@ -90,6 +90,48 @@ public class RosterStatsServiceFrequentPlayersTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
+    private async Task AddFightAsync(UserMatch um, RosterPlayer? player, FightOutcome outcome = FightOutcome.Won)
+    {
+        _db.UserMatchFights.Add(new UserMatchFight { UserMatchId = um.Id, RosterPlayerId = player?.Id, Outcome = outcome });
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task GetFrequentPlayersByUserAsync_CountsEachFightOnce_WhateverTheOutcome()
+    {
+        var season = await AddSeasonAsync("Fights");
+        var alice = await AddUserAsync("Alice");
+        var lucic = await AddPlayerAsync("Milan", "Lucic");
+        var marchand = await AddPlayerAsync("Brad", "Marchand");
+
+        var um = await AddUserMatchAsync(season, alice);
+        await AddFightAsync(um, lucic, FightOutcome.Won);
+        await AddFightAsync(um, lucic, FightOutcome.Lost);
+        await AddPenaltyAsync(um, lucic);
+        await AddGoalAsync(um, marchand, 2);
+        await AddFightAsync(um, null);
+
+        var result = (await _service.GetFrequentPlayersByUserAsync(season.Id)).Single();
+
+        result.Players.Select(p => (p.RosterPlayerId, p.Count))
+            .Should().Equal((lucic.Id, 3), (marchand.Id, 2));
+    }
+
+    [Fact]
+    public async Task GetFrequentPlayersByUserAsync_IncludesUserWithOnlyFights()
+    {
+        var season = await AddSeasonAsync("Only fights");
+        var bob = await AddUserAsync("Bob");
+        var reaves = await AddPlayerAsync("Ryan", "Reaves");
+
+        await AddFightAsync(await AddUserMatchAsync(season, bob), reaves);
+
+        var result = (await _service.GetFrequentPlayersByUserAsync(season.Id)).Single();
+
+        result.UserId.Should().Be(bob.Id);
+        result.Players.Should().ContainSingle(p => p.RosterPlayerId == reaves.Id && p.Count == 1);
+    }
+
     [Fact]
     public async Task GetFrequentPlayersByUserAsync_WhenSeasonHasNoEntries_ReturnsEmpty()
     {
@@ -138,7 +180,7 @@ public class RosterStatsServiceFrequentPlayersTests : IDisposable
         var season = await AddSeasonAsync("Limit");
         var alice = await AddUserAsync("Alice");
         var um = await AddUserMatchAsync(season, alice);
-        for (var i = 1; i <= 7; i++)
+        for (var i = 1; i <= 8; i++)
         {
             var player = await AddPlayerAsync($"P{i}", $"Player{i}");
             await AddGoalAsync(um, player, i);
@@ -146,8 +188,8 @@ public class RosterStatsServiceFrequentPlayersTests : IDisposable
 
         var result = (await _service.GetFrequentPlayersByUserAsync(season.Id)).Single();
 
-        result.Players.Should().HaveCount(5);
-        result.Players.Select(p => p.Count).Should().Equal(7, 6, 5, 4, 3);
+        result.Players.Should().HaveCount(6);
+        result.Players.Select(p => p.Count).Should().Equal(8, 7, 6, 5, 4, 3);
     }
 
     [Fact]

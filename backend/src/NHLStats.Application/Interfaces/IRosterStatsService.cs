@@ -10,10 +10,10 @@ public interface IRosterStatsService
     Task<IEnumerable<RosterScorerBySeasonDto>> GetAllGoalScorersByUserAsync();
     Task<IEnumerable<TopRosterPlayerDto>> GetAllPenaltyPlayersAsync(int seasonId);
     /// <summary>
-    /// For each user, the roster players they recorded most often (goals and penalties combined)
+    /// For each user, the roster players they recorded most often (goals, penalties and fights combined)
     /// in the season and its parent/playoff seasons, at most <paramref name="limit"/> per user.
     /// </summary>
-    Task<IEnumerable<UserFrequentPlayersDto>> GetFrequentPlayersByUserAsync(int seasonId, int limit = 5);
+    Task<IEnumerable<UserFrequentPlayersDto>> GetFrequentPlayersByUserAsync(int seasonId, int limit = 6);
     Task<IEnumerable<RosterPenalizedBySeasonDto>> GetAllPenaltyPlayersByUserAsync();
     Task<IEnumerable<SeasonTopRosterPlayersDto>> GetTopRosterPlayersAsync();
     Task<IEnumerable<AllTimeRosterScorerDto>> GetAllTimeRosterScorerAsync(IEnumerable<RosterScorerBySeasonDto> rosterScorers);
