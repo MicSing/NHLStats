@@ -5,10 +5,12 @@ import {
     WarningCircleIcon,
     TargetIcon,
     ListBulletsIcon,
+    HandFistIcon,
 } from '@phosphor-icons/react'
 import { useTranslation } from 'react-i18next'
 import type { Match, MatchEvent } from '../../types/match'
 import { teamLogoUrl } from '../../utils/teamLogoUrl'
+import { assistNames, withAi } from '../../utils/aiLabels'
 
 interface Props {
     events: MatchEvent[]
@@ -140,7 +142,11 @@ export default function PlayoffEventTimeline({ events, match, hostedTeamId }: Pr
                                                   ? 'bg-amber-950 text-amber-400 border-amber-500/50 ring-1 ring-amber-500/20'
                                                   : evt.eventType === 'ShootoutGoal'
                                                     ? 'bg-purple-950 text-purple-400 border-purple-500/50 ring-1 ring-purple-500/20'
-                                                    : 'bg-surface text-text-muted border-border'
+                                                    : evt.eventType === 'Fight'
+                                                      ? evt.fightOutcome === 'Lost'
+                                                        ? 'bg-rose-950 text-rose-400 border-rose-500/50 ring-1 ring-rose-500/20'
+                                                        : 'bg-teal-950 text-teal-400 border-teal-500/50 ring-1 ring-teal-500/20'
+                                                      : 'bg-surface text-text-muted border-border'
                                         }`}
                                         title={`#${evt.orderIndex}`}
                                     >
@@ -152,6 +158,9 @@ export default function PlayoffEventTimeline({ events, match, hostedTeamId }: Pr
                                         )}
                                         {evt.eventType === 'ShootoutGoal' && (
                                             <TargetIcon size={15} weight="bold" />
+                                        )}
+                                        {evt.eventType === 'Fight' && (
+                                            <HandFistIcon size={15} weight="bold" />
                                         )}
                                         {evt.eventType === 'Point' && (
                                             <span className="text-[11px] font-bold">
@@ -198,6 +207,7 @@ function EventCard({
     const isPenalty = evt.eventType === 'Penalty'
     const isShootoutGoal = evt.eventType === 'ShootoutGoal'
     const isPoint = evt.eventType === 'Point'
+    const isFight = evt.eventType === 'Fight'
 
     // Determine goal scorer display
     let scorerTitle = ''
@@ -205,7 +215,7 @@ function EventCard({
         if (evt.isOpponent) {
             scorerTitle = evt.playerName || `${t('match.opponentGoal', 'Gól súpera')} (${teamName})`
         } else {
-            scorerTitle = evt.playerName || t('match.teamAiGoal', 'Tímový AI gól')
+            scorerTitle = evt.playerName ? withAi(evt.playerName, evt.isAi) : t('match.teamAiGoal', 'Tímový AI gól')
         }
     } else if (isPenalty) {
         if (evt.isOpponent) {
@@ -218,9 +228,14 @@ function EventCard({
     } else if (isShootoutGoal) {
         scorerTitle = evt.isOpponent
             ? `${t('match.opponentSoGoal', 'Nájazd')} (${teamName})`
-            : t('match.teamSoGoal', 'Nájazd tímu')
+            : evt.playerName
+              ? `${t('match.teamSoGoal', 'Nájazd tímu')} - ${withAi(evt.playerName, evt.isAi)}`
+              : t('match.teamSoGoal', 'Nájazd tímu')
     } else if (isPoint) {
         scorerTitle = evt.pointReasonName ?? t('userMatchCard.points', 'Body')
+    } else if (isFight) {
+        const label = t(`userMatchCard.fight${evt.fightOutcome ?? ''}`, t('userMatchCard.fight', 'Bitka'))
+        scorerTitle = evt.playerName ? `${label} - ${evt.playerName}` : label
     }
 
     return (
@@ -234,7 +249,11 @@ function EventCard({
                       ? 'bg-amber-950/20 border-amber-600/40 hover:border-amber-500'
                       : isShootoutGoal
                         ? 'bg-purple-950/20 border-purple-600/40 hover:border-purple-500'
-                        : evt.pointType === 'Positive'
+                        : isFight
+                          ? evt.fightOutcome === 'Lost'
+                            ? 'bg-rose-950/20 border-rose-600/40 hover:border-rose-500'
+                            : 'bg-teal-950/20 border-teal-600/40 hover:border-teal-500'
+                          : evt.pointType === 'Positive'
                           ? 'bg-emerald-950/20 border-emerald-600/40'
                           : evt.pointType === 'Negative'
                             ? 'bg-red-950/20 border-red-600/40'
@@ -285,6 +304,13 @@ function EventCard({
             {evt.userName && (
                 <div className="text-[10px] sm:text-[11px] text-text-muted truncate mt-1 flex items-center gap-1">
                     <span>{evt.userName}</span>
+                </div>
+            )}
+
+            {/* Assists, AI teammates marked "(AI)" (statistics only) */}
+            {isGoal && assistNames(evt.assists) && (
+                <div className="text-[10px] sm:text-[11px] text-text-muted truncate mt-0.5">
+                    {t('match.assists', 'Asistencie')}: {assistNames(evt.assists)}
                 </div>
             )}
         </div>

@@ -9,12 +9,16 @@ import {
     MinusCircleIcon,
     PlusCircleIcon,
     CircleIcon,
+    HandFistIcon,
 } from '@phosphor-icons/react'
 import type {
     UserMatch,
     UserMatchPoint,
     UserMatchGoal,
     UserMatchPenalty,
+    UserMatchFight,
+    FightOutcome,
+    CreateUserMatchFightDto,
     CreateUserMatchPointDto,
     CreateUserMatchGoalDto,
     CreateUserMatchPenaltyDto,
@@ -39,6 +43,8 @@ interface Props {
     points: UserMatchPoint[]
     goals: UserMatchGoal[]
     penalties: UserMatchPenalty[]
+    /** Fights the user's players took part in, won or lost (statistics only). */
+    fights?: UserMatchFight[]
     roster: RosterPlayer[]
     /** The user's most frequently recorded roster players this season, offered as quick picks. */
     frequentPlayers?: RosterPlayer[]
@@ -61,6 +67,7 @@ export default function UserMatchCard({
     points,
     goals,
     penalties,
+    fights = [],
     roster,
     frequentPlayers = [],
     pointReasons,
@@ -257,6 +264,35 @@ export default function UserMatchCard({
         }
     }
 
+    const handleAddFight = async (outcome: FightOutcome) => {
+        if (selectedRosterId === '' || actionInProgress) return
+        setActionInProgress(true)
+        try {
+            await apiClient.post<UserMatchFight>(`/api/usermatches/${um.id}/fights`, {
+                rosterPlayerId: selectedRosterId,
+                outcome,
+            } as CreateUserMatchFightDto)
+            onChanged()
+        } catch {
+            toast.error(t('toast.operationFailed'))
+        } finally {
+            setActionInProgress(false)
+        }
+    }
+
+    const handleDeleteFight = async (fightIds: number[]) => {
+        if (actionInProgress || fightIds.length === 0) return
+        setActionInProgress(true)
+        try {
+            await apiClient.delete(`/api/usermatches/${um.id}/fights/${fightIds[fightIds.length - 1]}`)
+            onChanged()
+        } catch {
+            toast.error(t('toast.operationFailed'))
+        } finally {
+            setActionInProgress(false)
+        }
+    }
+
     const handleDeleteUserMatch = async () => {
         if (!window.confirm(t('userMatchCard.deleteConfirm', { userName: um.userName }))) return
         try {
@@ -323,6 +359,32 @@ export default function UserMatchCard({
         }, {}),
     )
 
+    // Aggregate fights by player+outcome
+    type FightGroup = {
+        rosterPlayerId: number | null
+        firstName: string | null
+        surname: string | null
+        outcome: FightOutcome
+        ids: number[]
+    }
+    const fightGroups = Object.values(
+        fights.reduce<Record<string, FightGroup>>((acc, f) => {
+            const key = `${f.rosterPlayerId ?? 'none'}-${f.outcome}`
+            if (acc[key]) {
+                acc[key].ids.push(f.id)
+            } else {
+                acc[key] = {
+                    rosterPlayerId: f.rosterPlayerId,
+                    firstName: f.playerFirstName,
+                    surname: f.playerSurname,
+                    outcome: f.outcome,
+                    ids: [f.id],
+                }
+            }
+            return acc
+        }, {}),
+    )
+
     // Aggregate points by reason
     type PointGroup = {
         pointReasonId: number
@@ -349,7 +411,8 @@ export default function UserMatchCard({
         }, {}),
     )
 
-    const hasEntries = goalGroups.length > 0 || penaltyGroups.length > 0 || pointGroups.length > 0
+    const hasEntries =
+        goalGroups.length > 0 || penaltyGroups.length > 0 || fightGroups.length > 0 || pointGroups.length > 0
 
     const NEGATIVE_ORDER = ['Penalty', 'Secondary penalty', 'Error in defense', 'Last minute action', 'Own goal']
     const POSITIVE_ORDER = ['Secondary penalty', 'Last minute action']
@@ -449,6 +512,36 @@ export default function UserMatchCard({
                                             aria-label={`delete penalty for player ${p.rosterPlayerId}`}
                                             disabled={actionInProgress}
                                             onClick={() => void handleDeletePenalty(p.ids)}
+                                            className="ml-0.5 opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
+                                        >
+                                            <XIcon size={11} />
+                                        </button>
+                                    )}
+                                </span>
+                            ))}
+                            {fightGroups.map((f) => (
+                                <span
+                                    key={`fight-${f.rosterPlayerId}-${f.outcome}`}
+                                    className={`flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-0.5 text-[11px] sm:text-xs border ${
+                                        f.outcome === 'Won'
+                                            ? 'bg-teal-900/30 border-teal-700/50 text-teal-300'
+                                            : f.outcome === 'Lost'
+                                              ? 'bg-rose-950/30 border-rose-800/50 text-rose-300'
+                                              : 'bg-border border-transparent text-text'
+                                    }`}
+                                >
+                                    <HandFistIcon size={11} weight="bold" />
+                                    {f.firstName} {f.surname}
+                                    <span className="font-bold ml-0.5" title={t(`userMatchCard.fight${f.outcome}`)}>
+                                        {t(`userMatchCard.fight${f.outcome}Short`)}
+                                    </span>
+                                    <span className="opacity-60 mx-0.5">·</span>
+                                    <span>{f.ids.length}</span>
+                                    {isAuth && (
+                                        <button
+                                            aria-label={`delete fight ${f.outcome.toLowerCase()} for player ${f.rosterPlayerId}`}
+                                            disabled={actionInProgress}
+                                            onClick={() => void handleDeleteFight(f.ids)}
                                             className="ml-0.5 opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
                                         >
                                             <XIcon size={11} />
@@ -635,6 +728,32 @@ export default function UserMatchCard({
                             >
                                 <WarningIcon size={12} weight="bold" />
                                 <span>{t('userMatchCard.penalty')}</span>
+                            </button>
+                        </div>
+
+                        {/* Fights: won / lost, for the selected player */}
+                        <div
+                            className={`grid grid-cols-2 gap-1.5 sm:gap-2 transition-opacity duration-200 ${
+                                !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
+                            }`}
+                        >
+                            <button
+                                type="button"
+                                disabled={actionInProgress}
+                                onClick={() => void handleAddFight('Won')}
+                                className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                            >
+                                <HandFistIcon size={12} weight="bold" />
+                                <span>{t('userMatchCard.fightWon')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={actionInProgress}
+                                onClick={() => void handleAddFight('Lost')}
+                                className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                            >
+                                <HandFistIcon size={12} weight="bold" />
+                                <span>{t('userMatchCard.fightLost')}</span>
                             </button>
                         </div>
                     </div>

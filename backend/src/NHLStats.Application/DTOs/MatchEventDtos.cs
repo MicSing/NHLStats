@@ -19,7 +19,19 @@ public record MatchEventDto(
     string? PointReasonName,
     PointType? PointType,
     GoalType? GoalType,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int? Period = null,
+    string? GameClock = null,
+    /// <summary>Our goal that no user scored: by a computer-controlled (AI) teammate (<see cref="PlayerName"/> when known).</summary>
+    bool IsAi = false,
+    /// <summary>Assists on a goal, users' and AI teammates' (statistics only).</summary>
+    IReadOnlyList<MatchEventAssistDto>? Assists = null,
+    /// <summary>For a fight: the linked user fight and its outcome.</summary>
+    int? UserMatchFightId = null,
+    FightOutcome? FightOutcome = null);
+
+/// <param name="IsAi">No user played the assisting player: a computer-controlled teammate.</param>
+public record MatchEventAssistDto(int RosterPlayerId, string? PlayerName, int? UserId, string? UserName, bool IsAi);
 
 public record CreateTeamMatchEventDto(
     MatchEventType EventType,

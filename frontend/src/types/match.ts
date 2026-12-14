@@ -1,4 +1,4 @@
-import type { GoalType } from './userMatch'
+import type { FightOutcome, GoalType } from './userMatch'
 import type { PointType } from './pointReason'
 
 export const MatchEventType = {
@@ -8,6 +8,7 @@ export const MatchEventType = {
     PeriodChange: 'PeriodChange',
     MatchEnd: 'MatchEnd',
     ShootoutGoal: 'ShootoutGoal',
+    Fight: 'Fight',
 } as const
 
 export type MatchEventType = (typeof MatchEventType)[keyof typeof MatchEventType]
@@ -30,6 +31,22 @@ export interface MatchEvent {
     pointType: PointType | null
     goalType: GoalType | null
     createdAt: string
+    /** Our goal that no user scored: by a computer-controlled (AI) teammate (playerName when known). */
+    isAi?: boolean
+    /** Assists on a goal, users' and AI teammates' (statistics only). */
+    assists?: MatchEventAssist[]
+    /** For a fight: the linked user fight and its outcome. */
+    userMatchFightId?: number | null
+    fightOutcome?: FightOutcome | null
+}
+
+export interface MatchEventAssist {
+    rosterPlayerId: number
+    playerName: string | null
+    userId: number | null
+    userName: string | null
+    /** No user played this player: a computer-controlled teammate. */
+    isAi: boolean
 }
 
 export interface CreateTeamMatchEventDto {

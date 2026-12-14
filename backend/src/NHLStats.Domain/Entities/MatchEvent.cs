@@ -12,6 +12,19 @@ public class MatchEvent
     public int? UserMatchGoalId { get; set; }
     public int? UserMatchPenaltyId { get; set; }
     public int? UserMatchPointId { get; set; }
+    /// <summary>For <see cref="MatchEventType.Fight"/>: the user's fight (player and outcome).</summary>
+    public int? UserMatchFightId { get; set; }
+
+    /// <summary>
+    /// For our goal that no user scored: the computer-controlled (AI) roster player who scored it,
+    /// when known (e.g. from the Collector). Statistics only, no points or money.
+    /// </summary>
+    public int? AiRosterPlayerId { get; set; }
+
+    /// <summary>Period the event happened in (1–3, 4 = overtime), when known (e.g. from the Collector).</summary>
+    public int? Period { get; set; }
+    /// <summary>Game clock shown on screen at the event, e.g. "12:34".</summary>
+    public string? GameClock { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -19,4 +32,6 @@ public class MatchEvent
     public UserMatchGoal? UserMatchGoal { get; set; }
     public UserMatchPenalty? UserMatchPenalty { get; set; }
     public UserMatchPoint? UserMatchPoint { get; set; }
+    public UserMatchFight? UserMatchFight { get; set; }
+    public RosterPlayer? AiRosterPlayer { get; set; }
 }

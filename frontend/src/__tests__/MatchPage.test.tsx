@@ -331,4 +331,55 @@ describe('MatchPage', () => {
             postSpy.mockRestore()
         })
     })
+
+    describe('fights', () => {
+        async function selectMcDavid(user: ReturnType<typeof userEvent.setup>) {
+            await screen.findByText('Player One')
+            await user.type(screen.getByPlaceholderText(/search player/i), 'McDavid')
+            await user.click(await screen.findByRole('button', { name: /connor mcdavid/i }))
+        }
+
+        test('offers won and lost fight buttons below the goal buttons', async () => {
+            renderMatchPage()
+            expect(await screen.findByRole('button', { name: /^fight won$/i })).toBeInTheDocument()
+            expect(screen.getByRole('button', { name: /^fight lost$/i })).toBeInTheDocument()
+        })
+
+        test.each([
+            ['Fight won', 'Won'],
+            ['Fight lost', 'Lost'],
+        ])('clicking %s records the fight for the selected player', async (label, outcome) => {
+            const user = userEvent.setup()
+            const postSpy = vi.spyOn(apiClient, 'post')
+            renderMatchPage()
+            await selectMcDavid(user)
+
+            await user.click(screen.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }))
+
+            expect(postSpy).toHaveBeenCalledWith(
+                expect.stringMatching(/\/api\/usermatches\/1\/fights$/),
+                { rosterPlayerId: 1, outcome },
+            )
+            postSpy.mockRestore()
+        })
+
+        test('shows recorded fights among the entries and deletes the last one', async () => {
+            const user = userEvent.setup()
+            const deleteSpy = vi.spyOn(apiClient, 'delete')
+            renderMatchPage()
+            expect(await screen.findByText(/tom wilson/i)).toBeInTheDocument()
+
+            const remove = await screen.findByRole('button', { name: /delete fight won for player 2/i })
+            await user.click(remove)
+
+            expect(deleteSpy).toHaveBeenCalledWith(expect.stringMatching(/\/api\/usermatches\/1\/fights\/1$/))
+            deleteSpy.mockRestore()
+        })
+
+        test('hides fight buttons when not authenticated', async () => {
+            renderMatchPage({ authenticated: false })
+            expect(await screen.findByText('Player One')).toBeInTheDocument()
+            expect(screen.queryByRole('button', { name: /^fight won$/i })).not.toBeInTheDocument()
+        })
+    })
 })

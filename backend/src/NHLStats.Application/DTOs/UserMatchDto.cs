@@ -98,6 +98,20 @@ public record UpdateUserMatchPenaltyDto(
     int RosterPlayerId,
     int Count);
 
+// ─── Fights ───────────────────────────────────────────────────────────────────
+
+public record UserMatchFightDto(
+    int Id,
+    int UserMatchId,
+    int? RosterPlayerId,
+    string? PlayerFirstName,
+    string? PlayerSurname,
+    FightOutcome Outcome);
+
+public record CreateUserMatchFightDto(
+    int RosterPlayerId,
+    FightOutcome Outcome);
+
 // ─── Points Management (Admin) ────────────────────────────────────────────────
 
 public record PointListItemDto(
@@ -116,9 +130,10 @@ public record BulkUpdatePointItemDto(int Id, decimal Amount);
 
 public record BulkUpdatePointsDto(IReadOnlyList<BulkUpdatePointItemDto> Items);
 
-/// <summary>A user's match entry together with its points, goals and penalties.</summary>
+/// <summary>A user's match entry together with its points, goals, penalties and fights.</summary>
 public record UserMatchDetailsDto(
     UserMatchDto UserMatch,
     IEnumerable<UserMatchPointDto> Points,
     IEnumerable<UserMatchGoalDto> Goals,
-    IEnumerable<UserMatchPenaltyDto> Penalties);
+    IEnumerable<UserMatchPenaltyDto> Penalties,
+    IEnumerable<UserMatchFightDto> Fights);

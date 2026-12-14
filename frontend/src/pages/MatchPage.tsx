@@ -8,6 +8,7 @@ import type {
     UserMatchPoint,
     UserMatchGoal,
     UserMatchPenalty,
+    UserMatchFight,
 } from '../types/userMatch'
 import type { RosterPlayer, UserFrequentPlayers } from '../types/roster'
 import type { PointReason } from '../types/pointReason'
@@ -22,12 +23,15 @@ import MatchHeaderEditor from '../components/MatchHeaderEditor'
 import MatchQuickActionsBar from '../components/MatchQuickActionsBar'
 import MatchEventTimeline from '../components/MatchEventTimeline'
 import UserMatchCard from '../components/UserMatchCard'
+import MatchColorsPanel from '../components/MatchColorsPanel'
+import MatchProposalsPanel from '../components/MatchProposalsPanel'
 
 interface UserMatchData {
     userMatch: UserMatch
     points: UserMatchPoint[]
     goals: UserMatchGoal[]
     penalties: UserMatchPenalty[]
+    fights?: UserMatchFight[]
 }
 
 function getCurrentPeriod(m: Match, evts: MatchEvent[]): string {
@@ -67,10 +71,11 @@ export default function MatchPage() {
 
     const loadUserMatchData = async (userMatchId: number) => {
         if (!seasonId || !matchId) return
-        const [points, goals, penalties, updatedMatch, updatedEvents] = await Promise.all([
+        const [points, goals, penalties, fights, updatedMatch, updatedEvents] = await Promise.all([
             apiClient.get<UserMatchPoint[]>(`/api/usermatches/${userMatchId}/points`),
             apiClient.get<UserMatchGoal[]>(`/api/usermatches/${userMatchId}/goals`),
             apiClient.get<UserMatchPenalty[]>(`/api/usermatches/${userMatchId}/penalties`),
+            apiClient.get<UserMatchFight[]>(`/api/usermatches/${userMatchId}/fights`),
             apiClient.get<Match>(`/api/seasons/${seasonId}/matches/${matchId}`),
             apiClient.get<MatchEvent[]>(`/api/matches/${matchId}/events`),
         ])
@@ -78,7 +83,7 @@ export default function MatchPage() {
         setEvents(updatedEvents)
         setUserMatchData((prev) =>
             prev.map((d) =>
-                d.userMatch.id === userMatchId ? { ...d, points, goals, penalties } : d,
+                d.userMatch.id === userMatchId ? { ...d, points, goals, penalties, fights } : d,
             ),
         )
     }
@@ -350,6 +355,19 @@ export default function MatchPage() {
                     onEventAdded={loadAll}
                 />
 
+                {/* Ring colours the Collector looks for in this match */}
+                {token && <MatchColorsPanel matchId={Number(matchId)} />}
+
+                {/* Events proposed by the Collector app, waiting for review */}
+                {token && (
+                    <MatchProposalsPanel
+                        matchId={Number(matchId)}
+                        userMatches={userMatchData.map((d) => d.userMatch)}
+                        roster={roster.filter((r) => !season?.hostedTeamId || r.teamId === season.hostedTeamId)}
+                        onConfirmed={loadAll}
+                    />
+                )}
+
                 {/* Action bar */}
                 {token && (
                     <div className="mb-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 justify-between">
@@ -391,13 +409,14 @@ export default function MatchPage() {
 
                 {/* User match cards */}
                 <div className="space-y-4">
-                    {userMatchData.map(({ userMatch, points, goals, penalties }) => (
+                    {userMatchData.map(({ userMatch, points, goals, penalties, fights }) => (
                         <UserMatchCard
                             key={userMatch.id}
                             userMatch={userMatch}
                             points={points}
                             goals={goals}
                             penalties={penalties}
+                            fights={fights ?? []}
                             roster={roster}
                             frequentPlayers={frequentPlayers[userMatch.userId] ?? []}
                             pointReasons={pointReasons}

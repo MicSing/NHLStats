@@ -25,11 +25,12 @@ public class MatchEventService : IMatchEventService
         _matchService = matchService;
     }
 
-    private static MatchEventDto ToDto(MatchEvent e)
+    private static MatchEventDto ToDto(MatchEvent e, IReadOnlyList<MatchEventAssistDto>? assists = null)
     {
         var goal = e.UserMatchGoal;
         var penalty = e.UserMatchPenalty;
         var point = e.UserMatchPoint;
+        var fight = e.UserMatchFight;
 
         string? playerName = null;
         int? rosterPlayerId = null;
@@ -61,6 +62,22 @@ public class MatchEventService : IMatchEventService
             pointReasonName = point.PointReason?.Name;
             pointType = point.PointReason?.PointType;
         }
+        else if (fight != null)
+        {
+            rosterPlayerId = fight.RosterPlayerId;
+            playerName = fight.RosterPlayer == null ? null : $"{fight.RosterPlayer.FirstName} {fight.RosterPlayer.Surname}".Trim();
+            userMatchId = fight.UserMatchId;
+            userName = fight.UserMatch?.User?.Name;
+        }
+
+        // Our goal that no user scored is a computer-controlled (AI) teammate's goal.
+        var isAi = !e.IsOpponent && goal == null
+            && e.EventType is MatchEventType.Goal or MatchEventType.ShootoutGoal;
+        if (isAi && e.AiRosterPlayer != null)
+        {
+            rosterPlayerId = e.AiRosterPlayerId;
+            playerName = $"{e.AiRosterPlayer.FirstName} {e.AiRosterPlayer.Surname}".Trim();
+        }
 
         return new MatchEventDto(
             e.Id,
@@ -79,7 +96,13 @@ public class MatchEventService : IMatchEventService
             pointReasonName,
             pointType,
             goalType,
-            e.CreatedAt);
+            e.CreatedAt,
+            e.Period,
+            e.GameClock,
+            isAi,
+            assists ?? [],
+            e.UserMatchFightId,
+            fight?.Outcome);
     }
 
     public async Task<IEnumerable<MatchEventDto>> GetEventsByMatchAsync(int matchId)
@@ -101,11 +124,44 @@ public class MatchEventService : IMatchEventService
             .Include(e => e.UserMatchPoint)
                 .ThenInclude(p => p!.UserMatch)
                     .ThenInclude(um => um!.User)
+            .Include(e => e.UserMatchFight)
+                .ThenInclude(f => f!.RosterPlayer)
+            .Include(e => e.UserMatchFight)
+                .ThenInclude(f => f!.UserMatch)
+                    .ThenInclude(um => um!.User)
+            .Include(e => e.AiRosterPlayer)
             .Where(e => e.MatchId == matchId)
             .OrderBy(e => e.OrderIndex)
             .ToListAsync();
 
-        return events.Select(ToDto);
+        // Assists (statistics only): users' and computer-controlled teammates', grouped by goal event.
+        var goalEventIds = events.Where(e => e.UserMatchGoalId.HasValue)
+            .ToDictionary(e => e.UserMatchGoalId!.Value, e => e.Id);
+        var userAssists = await _db.UserMatchAssists.AsNoTracking()
+            .Include(a => a.RosterPlayer)
+            .Include(a => a.UserMatch).ThenInclude(um => um!.User)
+            .Where(a => a.UserMatch!.MatchId == matchId)
+            .ToListAsync();
+        var aiAssists = await _db.MatchAiAssists.AsNoTracking()
+            .Include(a => a.RosterPlayer)
+            .Where(a => a.MatchId == matchId)
+            .ToListAsync();
+
+        static string Name(RosterPlayer? r) => $"{r?.FirstName} {r?.Surname}".Trim();
+        var assistsByEvent = userAssists
+            .Select(a => (
+                eventId: a.MatchEventId ?? (a.UserMatchGoalId.HasValue ? goalEventIds.GetValueOrDefault(a.UserMatchGoalId.Value) : (int?)null),
+                a.Id, a.CreatedAt,
+                dto: new MatchEventAssistDto(a.RosterPlayerId, Name(a.RosterPlayer), a.UserMatch?.UserId, a.UserMatch?.User?.Name, false)))
+            .Concat(aiAssists.Select(a => (
+                eventId: a.MatchEventId,
+                a.Id, a.CreatedAt,
+                dto: new MatchEventAssistDto(a.RosterPlayerId, Name(a.RosterPlayer), null, null, true))))
+            .Where(x => x.eventId.HasValue)
+            .GroupBy(x => x.eventId!.Value)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<MatchEventAssistDto>)g.OrderBy(x => x.CreatedAt).Select(x => x.dto).ToList());
+
+        return events.Select(e => ToDto(e, assistsByEvent.GetValueOrDefault(e.Id)));
     }
 
     public async Task<(MatchEventDto? result, string? error)> AddEventAsync(int matchId, CreateTeamMatchEventDto dto)
@@ -115,6 +171,10 @@ public class MatchEventService : IMatchEventService
             .FirstOrDefaultAsync(m => m.Id == matchId);
         if (match == null)
             return (null, $"Match {matchId} not found.");
+
+        // A fight belongs to a user and a player: it is recorded through the user's fights.
+        if (dto.EventType == MatchEventType.Fight)
+            return (null, "Fights are recorded for a user: POST /api/usermatches/{userMatchId}/fights.");
 
         var maxOrder = await _db.MatchEvents
             .Where(e => e.MatchId == matchId)
@@ -253,6 +313,11 @@ public class MatchEventService : IMatchEventService
             var pt = await _db.UserMatchPoints.FindAsync(evt.UserMatchPointId.Value);
             if (pt != null) _db.UserMatchPoints.Remove(pt);
         }
+        else if (evt.UserMatchFightId.HasValue)
+        {
+            var fight = await _db.UserMatchFights.FindAsync(evt.UserMatchFightId.Value);
+            if (fight != null) _db.UserMatchFights.Remove(fight);
+        }
         else if (evt.EventType == MatchEventType.Goal && match != null)
         {
             if (evt.IsOpponent)
@@ -276,6 +341,12 @@ public class MatchEventService : IMatchEventService
             }
             match.CompletionType = CompletionType.InProgress;
         }
+
+        // Assists recorded with this goal (through the Collector) go with it.
+        _db.UserMatchAssists.RemoveRange(await _db.UserMatchAssists
+            .Where(a => a.MatchEventId == evt.Id || (evt.UserMatchGoalId.HasValue && a.UserMatchGoalId == evt.UserMatchGoalId))
+            .ToListAsync());
+        _db.MatchAiAssists.RemoveRange(await _db.MatchAiAssists.Where(a => a.MatchEventId == evt.Id).ToListAsync());
 
         _db.MatchEvents.Remove(evt);
         await _db.SaveChangesAsync();

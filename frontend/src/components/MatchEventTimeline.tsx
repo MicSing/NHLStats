@@ -10,11 +10,13 @@ import {
     CaretDownIcon,
     TrashIcon,
     ListBulletsIcon,
+    HandFistIcon,
 } from '@phosphor-icons/react'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../context/ToastContext'
 import apiClient from '../services/apiClient'
 import type { MatchEvent } from '../types/match'
+import { assistNames, withAi } from '../utils/aiLabels'
 
 interface Props {
     matchId: number
@@ -233,7 +235,7 @@ export default function MatchEventTimeline({
                                                         {evt.isOpponent
                                                             ? `${t('match.opponentGoal')} (${opponentName})`
                                                             : evt.playerName
-                                                              ? evt.playerName
+                                                              ? withAi(evt.playerName, evt.isAi)
                                                               : t('match.teamAiGoal')}
                                                     </span>
                                                     {evt.goalType && evt.goalType !== 'Regular' && (
@@ -249,6 +251,11 @@ export default function MatchEventTimeline({
                                                 {evt.userName && (
                                                     <span className="text-[11px] text-text-muted">
                                                         {evt.userName}
+                                                    </span>
+                                                )}
+                                                {assistNames(evt.assists) && (
+                                                    <span className="text-[11px] text-text-muted truncate">
+                                                        {t('match.assists')}: {assistNames(evt.assists)}
                                                     </span>
                                                 )}
                                             </div>
@@ -277,6 +284,33 @@ export default function MatchEventTimeline({
                                         </div>
                                     )}
 
+                                    {evt.eventType === 'Fight' && (
+                                        <div className="flex items-center gap-2 flex-1 min-w-0 text-xs sm:text-sm">
+                                            <div
+                                                className={`p-1 rounded-md shrink-0 border ${
+                                                    evt.fightOutcome === 'Lost'
+                                                        ? 'bg-rose-950/50 text-rose-400 border-rose-800/40'
+                                                        : evt.fightOutcome === 'Won'
+                                                          ? 'bg-teal-950/50 text-teal-400 border-teal-800/40'
+                                                          : 'bg-surface text-text-muted border-border'
+                                                }`}
+                                            >
+                                                <HandFistIcon size={15} weight="bold" />
+                                            </div>
+                                            <div className="flex flex-col min-w-0">
+                                                <span className="font-semibold text-text truncate">
+                                                    {t(`userMatchCard.fight${evt.fightOutcome ?? ''}`, t('userMatchCard.fight'))}
+                                                    {evt.playerName ? ` - ${evt.playerName}` : ''}
+                                                </span>
+                                                {evt.userName && (
+                                                    <span className="text-[11px] text-text-muted">
+                                                        {evt.userName}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {evt.eventType === 'ShootoutGoal' && (
                                         <div className="flex items-center gap-2 flex-1 min-w-0 text-xs sm:text-sm">
                                             <div className="p-1 rounded-md bg-purple-950/50 text-purple-400 border border-purple-800/40 shrink-0">
@@ -286,7 +320,9 @@ export default function MatchEventTimeline({
                                                 <span className="font-semibold text-text truncate">
                                                     {evt.isOpponent
                                                         ? `${t('match.opponentSoGoal')} (${opponentName})`
-                                                        : t('match.teamSoGoal')}
+                                                        : evt.playerName
+                                                          ? `${t('match.teamSoGoal')} - ${withAi(evt.playerName, evt.isAi)}`
+                                                          : t('match.teamSoGoal')}
                                                 </span>
                                             </div>
                                         </div>
