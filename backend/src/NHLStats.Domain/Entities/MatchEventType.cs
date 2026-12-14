@@ -11,6 +11,6 @@ public enum MatchEventType
     PeriodChange = 4,
     MatchEnd = 5,
     ShootoutGoal = 6,
-    /// <summary>Only used by Collector proposals; a confirmed fight becomes a UserMatchFight, not a MatchEvent.</summary>
+    /// <summary>A user's fight with its outcome (linked <see cref="UserMatchFight"/>). Statistics only, no score.</summary>
     Fight = 7
 }

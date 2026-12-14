@@ -860,7 +860,14 @@
         "playerActions": "Player Actions",
         "myScoring": "My Scoring",
         "appliedToUser": "Applied to operator",
-        "loggedInAs": "Logged in as"
+        "loggedInAs": "Logged in as",
+        "fightWon": "Fight won",
+        "fightLost": "Fight lost",
+        "fightDraw": "Fight drawn",
+        "fight": "Fight",
+        "fightWonShort": "W",
+        "fightLostShort": "L",
+        "fightDrawShort": "D"
     },
     "admin": {
         "users": {

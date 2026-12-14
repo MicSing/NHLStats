@@ -236,6 +236,7 @@ public class NhlStatsDbContext : IdentityDbContext<ApplicationUser, AppRole, str
             b.HasOne(x => x.UserMatchGoal).WithMany().HasForeignKey(x => x.UserMatchGoalId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.UserMatchPenalty).WithMany().HasForeignKey(x => x.UserMatchPenaltyId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.UserMatchPoint).WithMany().HasForeignKey(x => x.UserMatchPointId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.UserMatchFight).WithMany().HasForeignKey(x => x.UserMatchFightId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ApiKey>(b =>

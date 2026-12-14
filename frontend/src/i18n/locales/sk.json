@@ -893,7 +893,14 @@
         "playerActions": "Akcie na hráča",
         "myScoring": "Moje Bodovanie",
         "appliedToUser": "Pripíše sa operátorovi",
-        "loggedInAs": "Prihlásený"
+        "loggedInAs": "Prihlásený",
+        "fightWon": "Vyhraná bitka",
+        "fightLost": "Prehraná bitka",
+        "fightDraw": "Remízová bitka",
+        "fight": "Bitka",
+        "fightWonShort": "V",
+        "fightLostShort": "P",
+        "fightDrawShort": "R"
     },
     "admin": {
         "users": {

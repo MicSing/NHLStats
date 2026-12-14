@@ -649,7 +649,7 @@ public class IngestTests : ApiTestBase
     }
 
     [Fact]
-    public async Task Confirmed_fight_is_counted_by_outcome_without_points_or_events()
+    public async Task Confirmed_fight_is_counted_by_outcome_as_fight_event_without_points()
     {
         var admin = await CreateAuthenticatedClientAsync();
         var s = await CreateMatchSetupAsync(admin, "Fight Season");
@@ -667,8 +667,13 @@ public class IngestTests : ApiTestBase
                 .StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await CountPointsAsync(admin, s)).Should().Be(pointsBefore);
-        var events = await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>();
-        events.GetArrayLength().Should().Be(0);
+        // Each confirmed fight is a match event with its outcome; the score stays.
+        var events = (await (await admin.GetAsync($"/api/matches/{s.MatchId}/events")).Content.ReadFromJsonAsync<JsonElement>())
+            .EnumerateArray().ToList();
+        events.Select(e => e.GetProperty("eventType").GetString()).Should().Equal("Fight", "Fight");
+        events.Select(e => e.GetProperty("fightOutcome").GetString()).Should().Equal("Won", "Lost");
+        events.Should().OnlyContain(e => e.GetProperty("userMatchFightId").ValueKind == JsonValueKind.Number);
+        (await GetMatchAsync(admin, s)).GetProperty("homeScore").GetInt32().Should().Be(0);
 
         var stats = await (await admin.GetAsync($"/api/seasons/{s.SeasonId}/collector-stats")).Content.ReadFromJsonAsync<JsonElement>();
         var me = stats.EnumerateArray().Single(x => x.GetProperty("userId").GetInt32() == s.UserId);

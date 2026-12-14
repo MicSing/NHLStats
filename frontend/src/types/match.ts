@@ -1,4 +1,4 @@
-import type { GoalType } from './userMatch'
+import type { FightOutcome, GoalType } from './userMatch'
 import type { PointType } from './pointReason'
 
 export const MatchEventType = {
@@ -8,6 +8,7 @@ export const MatchEventType = {
     PeriodChange: 'PeriodChange',
     MatchEnd: 'MatchEnd',
     ShootoutGoal: 'ShootoutGoal',
+    Fight: 'Fight',
 } as const
 
 export type MatchEventType = (typeof MatchEventType)[keyof typeof MatchEventType]
@@ -34,6 +35,9 @@ export interface MatchEvent {
     isAi?: boolean
     /** Assists on a goal, users' and AI teammates' (statistics only). */
     assists?: MatchEventAssist[]
+    /** For a fight: the linked user fight and its outcome. */
+    userMatchFightId?: number | null
+    fightOutcome?: FightOutcome | null
 }
 
 export interface MatchEventAssist {
