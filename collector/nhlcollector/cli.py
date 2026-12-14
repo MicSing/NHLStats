@@ -123,6 +123,9 @@ def run(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-verify", action="store_true",
                         help="Neoverovať tímy na obrazovke (zapisovať do ďalšieho zápasu hneď).")
     parser.add_argument("--port", type=int, default=8787, help="Port lokálnej stránky (0 = vypnutá)")
+    parser.add_argument("--auto-fights", action="store_true",
+                        help="Zapisovať bitky automaticky (bez toho iba otázka na stránke; rozpoznávanie bitiek "
+                             "ešte nie je overené).")
     parser.add_argument("--ocr-threads", type=int, default=4,
                         help="Koľko čítaní textu naraz (jadrá procesora); 1 = jedno po druhom. OBS potrebuje "
                              "zvyšok, takže nedávaj viac ako polovicu jadier.")
@@ -186,6 +189,7 @@ def run(argv: list[str] | None = None) -> None:
                          match_ids=_match_ids(args.match), verify=not args.no_verify, auto_after=args.auto_after,
                          home_first=cfg.vision.home_first, team_aliases=cfg.teams,
                          configure=lambda w, ctx: configure_watcher(w, ctx, cfg, log.say), video=video)
+    runner.auto_fights = args.auto_fights
     if reader.available:
         print("Čítanie scoreboardu (OCR) zapnuté.")
     else:
