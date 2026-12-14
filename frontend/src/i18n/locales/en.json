@@ -1345,5 +1345,9 @@
         "cyan": "cyan",
         "blue": "blue",
         "pink": "pink"
+    },
+    "releaseNotes": {
+        "title": "What's new",
+        "gotIt": "Got it"
     }
 }

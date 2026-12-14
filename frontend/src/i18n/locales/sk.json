@@ -1380,5 +1380,9 @@
         "cyan": "tyrkysová",
         "blue": "modrá",
         "pink": "ružová"
+    },
+    "releaseNotes": {
+        "title": "Čo je nové",
+        "gotIt": "Rozumiem"
     }
 }

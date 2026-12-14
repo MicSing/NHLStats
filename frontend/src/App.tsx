@@ -4,6 +4,7 @@ import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './context/ToastContext'
 import BackendHealthGate from './components/BackendHealthGate'
 import ErrorBoundary from './components/ErrorBoundary'
+import ReleaseNotesGate from './components/releaseNotes/ReleaseNotesGate'
 import { AdminProtectedRoute } from './components/ProtectedRoute'
 import PublicLayout from './components/PublicLayout'
 import AdminLayout from './components/AdminLayout'
@@ -36,6 +37,7 @@ function App() {
         <AuthProvider>
           <ToastProvider>
             <ErrorBoundary>
+              <ReleaseNotesGate />
               <BrowserRouter>
                 <Routes>
                   {/* Public routes — top navigation bar */}
