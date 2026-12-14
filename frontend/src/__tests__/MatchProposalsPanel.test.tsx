@@ -104,9 +104,11 @@ describe('MatchProposalsPanel – assists and fights', () => {
         expect(fight).toHaveTextContent('Fight: won')
 
         await userEvent.click(within(fight).getByRole('button', { name: /edit/i }))
-        await userEvent.selectOptions(within(fight).getByLabelText('Fight outcome'), 'Draw')
+        const outcome = within(fight).getByLabelText('Fight outcome')
+        expect(within(outcome).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['Won', 'Lost'])
+        await userEvent.selectOptions(outcome, 'Lost')
         await userEvent.click(within(fight).getByRole('button', { name: /confirm/i }))
-        await waitFor(() => expect(postMock).toHaveBeenCalledWith('/api/matches/7/proposals/2/confirm', expect.objectContaining({ fightOutcome: 'Draw' })))
+        await waitFor(() => expect(postMock).toHaveBeenCalledWith('/api/matches/7/proposals/2/confirm', expect.objectContaining({ fightOutcome: 'Lost' })))
     })
 
     test('shows an assist by a computer-controlled teammate as AI', async () => {

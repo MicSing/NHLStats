@@ -899,11 +899,9 @@
         "loggedInAs": "Prihlásený",
         "fightWon": "Vyhraná bitka",
         "fightLost": "Prehraná bitka",
-        "fightDraw": "Remízová bitka",
         "fight": "Bitka",
         "fightWonShort": "V",
-        "fightLostShort": "P",
-        "fightDrawShort": "R"
+        "fightLostShort": "P"
     },
     "admin": {
         "users": {
@@ -1321,8 +1319,7 @@
         "fightOutcomeLabel": "Výsledok bitky",
         "fightOutcome": {
             "Won": "vyhral",
-            "Lost": "prehral",
-            "Draw": "nerozhodne"
+            "Lost": "prehral"
         },
         "goalTypeLabel": "Typ gólu",
         "type": {

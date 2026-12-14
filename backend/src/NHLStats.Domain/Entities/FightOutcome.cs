@@ -6,6 +6,5 @@ namespace NHLStats.Domain.Entities;
 public enum FightOutcome
 {
     Won = 0,
-    Lost = 1,
-    Draw = 2
+    Lost = 1
 }

@@ -679,7 +679,7 @@ public class IngestTests : ApiTestBase
         var me = stats.EnumerateArray().Single(x => x.GetProperty("userId").GetInt32() == s.UserId);
         me.GetProperty("fightsWon").GetInt32().Should().Be(1);
         me.GetProperty("fightsLost").GetInt32().Should().Be(1);
-        me.GetProperty("fightsDraw").GetInt32().Should().Be(0);
+        me.TryGetProperty("fightsDraw", out _).Should().BeFalse("fights have no draw");
     }
 
     [Fact]
@@ -692,9 +692,34 @@ public class IngestTests : ApiTestBase
             new { clientEventId = "f", eventType = "Fight", userId = s.UserId, fightOutcome = "Won" });
 
         var confirm = await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/proposals/{results[0].GetProperty("proposalId").GetInt32()}/confirm",
-            new { fightOutcome = "Draw" });
+            new { fightOutcome = "Lost" });
         confirm.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await confirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("fightOutcome").GetString().Should().Be("Draw");
+        (await confirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("fightOutcome").GetString().Should().Be("Lost");
+    }
+
+    [Fact]
+    public async Task A_fight_cannot_end_in_a_draw()
+    {
+        var admin = await CreateAuthenticatedClientAsync();
+        var s = await CreateMatchSetupAsync(admin, "Fight No Draw Season");
+        var (_, key) = await CreateApiKeyAsync(admin);
+        var keyClient = CreateKeyClient(key);
+
+        var submitDraw = await keyClient.PostAsJsonAsync($"/api/ingest/matches/{s.MatchId}/events",
+            new { events = new[] { new { clientEventId = "d", eventType = "Fight", userId = s.UserId, fightOutcome = "Draw" } } });
+        submitDraw.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var results = await SubmitAsync(keyClient, s.MatchId,
+            new { clientEventId = "f", eventType = "Fight", userId = s.UserId, fightOutcome = "Won" });
+        var confirmDraw = await admin.PostAsJsonAsync($"/api/matches/{s.MatchId}/proposals/{results[0].GetProperty("proposalId").GetInt32()}/confirm",
+            new { fightOutcome = "Draw" });
+        confirmDraw.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var userMatchId = (await admin.GetFromJsonAsync<JsonElement>($"/api/seasons/{s.SeasonId}/matches/{s.MatchId}/usermatches/details"))
+            .EnumerateArray().Select(d => d.GetProperty("userMatch"))
+            .Single(um => um.GetProperty("userId").GetInt32() == s.UserId).GetProperty("id").GetInt32();
+        var manualDraw = await admin.PostAsJsonAsync($"/api/usermatches/{userMatchId}/fights", new { rosterPlayerId = s.RosterPlayerId, outcome = "Draw" });
+        manualDraw.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

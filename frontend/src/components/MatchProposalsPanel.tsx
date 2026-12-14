@@ -224,7 +224,6 @@ export default function MatchProposalsPanel({ matchId, userMatches, roster, onCo
                                         >
                                             <option value="Won">{t('collector.fightOutcome.Won')}</option>
                                             <option value="Lost">{t('collector.fightOutcome.Lost')}</option>
-                                            <option value="Draw">{t('collector.fightOutcome.Draw')}</option>
                                         </select>
                                     )}
                                     {p.eventType === 'Goal' && (
