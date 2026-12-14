@@ -58,6 +58,10 @@ public class UserMatchService : IUserMatchService
         p.Id, p.UserMatchId, p.RosterPlayerId,
         p.RosterPlayer?.FirstName, p.RosterPlayer?.Surname, p.Count);
 
+    private static UserMatchFightDto ToFightDto(UserMatchFight f) => new(
+        f.Id, f.UserMatchId, f.RosterPlayerId,
+        f.RosterPlayer?.FirstName, f.RosterPlayer?.Surname, f.Outcome);
+
     // ─── UserMatch CRUD ───────────────────────────────────────────────────────
 
     public async Task<IEnumerable<UserMatchDto>> GetByMatchAsync(int matchId) =>
@@ -92,13 +96,21 @@ public class UserMatchService : IUserMatchService
             .OrderBy(p => p.Id)
             .Select(p => ToPenaltyDto(p))
             .ToListAsync();
+        var fights = await _db.UserMatchFights
+            .AsNoTracking()
+            .Include(f => f.RosterPlayer)
+            .Where(f => f.UserMatch!.MatchId == matchId)
+            .OrderBy(f => f.Id)
+            .Select(f => ToFightDto(f))
+            .ToListAsync();
 
         return userMatches
             .Select(um => new UserMatchDetailsDto(
                 um,
                 points.Where(p => p.UserMatchId == um.Id).ToList(),
                 goals.Where(g => g.UserMatchId == um.Id).ToList(),
-                penalties.Where(p => p.UserMatchId == um.Id).ToList()))
+                penalties.Where(p => p.UserMatchId == um.Id).ToList(),
+                fights.Where(f => f.UserMatchId == um.Id).ToList()))
             .ToList();
     }
 
@@ -159,11 +171,13 @@ public class UserMatchService : IUserMatchService
         var pointIds = await _db.UserMatchPoints.Where(p => p.UserMatchId == id).Select(p => p.Id).ToListAsync();
         var goalIds = await _db.UserMatchGoals.Where(g => g.UserMatchId == id).Select(g => g.Id).ToListAsync();
         var penaltyIds = await _db.UserMatchPenalties.Where(p => p.UserMatchId == id).Select(p => p.Id).ToListAsync();
+        var fightIds = await _db.UserMatchFights.Where(f => f.UserMatchId == id).Select(f => f.Id).ToListAsync();
 
         var eventsToRemove = await _db.MatchEvents
             .Where(e => (e.UserMatchPointId.HasValue && pointIds.Contains(e.UserMatchPointId.Value)) ||
                         (e.UserMatchGoalId.HasValue && goalIds.Contains(e.UserMatchGoalId.Value)) ||
-                        (e.UserMatchPenaltyId.HasValue && penaltyIds.Contains(e.UserMatchPenaltyId.Value)))
+                        (e.UserMatchPenaltyId.HasValue && penaltyIds.Contains(e.UserMatchPenaltyId.Value)) ||
+                        (e.UserMatchFightId.HasValue && fightIds.Contains(e.UserMatchFightId.Value)))
             .ToListAsync();
 
         if (eventsToRemove.Any())
@@ -668,6 +682,75 @@ public class UserMatchService : IUserMatchService
         if (evt != null)
             _db.MatchAiAssists.RemoveRange(await _db.MatchAiAssists.Where(a => a.MatchEventId == evt.Id).ToListAsync());
         _db.UserMatchGoals.Remove(goal);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // ─── Fights (statistics only: no points, money or score) ──────────────────
+
+    public async Task<IEnumerable<UserMatchFightDto>> GetFightsAsync(int userMatchId) =>
+        await _db.UserMatchFights
+            .Include(f => f.RosterPlayer)
+            .Where(f => f.UserMatchId == userMatchId)
+            .OrderBy(f => f.Id)
+            .Select(f => ToFightDto(f))
+            .ToListAsync();
+
+    public async Task<(UserMatchFightDto? result, string? error)> AddFightAsync(
+        int userMatchId, CreateUserMatchFightDto dto)
+    {
+        var userMatch = await _db.UserMatches.FirstOrDefaultAsync(um => um.Id == userMatchId);
+        if (userMatch == null)
+            return (null, $"UserMatch {userMatchId} not found.");
+        if (!Enum.IsDefined(dto.Outcome))
+            return (null, $"Unknown fight outcome {dto.Outcome}.");
+
+        var belongsToSeason = await _db.SeasonRosterPlayers
+            .AnyAsync(srp => srp.RosterPlayerId == dto.RosterPlayerId && srp.SeasonId == userMatch.SeasonId);
+        if (!belongsToSeason)
+            return (null, $"RosterPlayer {dto.RosterPlayerId} does not belong to season {userMatch.SeasonId}.");
+
+        var fight = new UserMatchFight
+        {
+            UserMatchId = userMatchId,
+            RosterPlayerId = dto.RosterPlayerId,
+            Outcome = dto.Outcome,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.UserMatchFights.Add(fight);
+        await _db.SaveChangesAsync();
+
+        var maxOrder = await _db.MatchEvents
+            .Where(e => e.MatchId == userMatch.MatchId)
+            .Select(e => (int?)e.OrderIndex)
+            .MaxAsync() ?? 0;
+
+        _db.MatchEvents.Add(new MatchEvent
+        {
+            MatchId = userMatch.MatchId,
+            OrderIndex = maxOrder + 1,
+            EventType = MatchEventType.Fight,
+            IsOpponent = false,
+            EventSubtype = dto.Outcome.ToString(),
+            UserMatchFightId = fight.Id,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        var loaded = await _db.UserMatchFights
+            .Include(f => f.RosterPlayer)
+            .FirstAsync(f => f.Id == fight.Id);
+        return (ToFightDto(loaded), null);
+    }
+
+    public async Task<bool> DeleteFightAsync(int userMatchId, int fightId)
+    {
+        var fight = await _db.UserMatchFights
+            .FirstOrDefaultAsync(f => f.Id == fightId && f.UserMatchId == userMatchId);
+        if (fight == null) return false;
+
+        _db.MatchEvents.RemoveRange(await _db.MatchEvents.Where(e => e.UserMatchFightId == fightId).ToListAsync());
+        _db.UserMatchFights.Remove(fight);
         await _db.SaveChangesAsync();
         return true;
     }

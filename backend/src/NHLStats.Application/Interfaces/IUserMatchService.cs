@@ -46,6 +46,11 @@ public interface IUserMatchService
     Task<(UserMatchGoalDto? result, string? error)> UpdateGoalAsync(int userMatchId, int goalId, UpdateUserMatchGoalDto dto);
     Task<bool> DeleteGoalAsync(int userMatchId, int goalId);
 
+    // ── Fights ────────────────────────────────────────────────────────────────
+    Task<IEnumerable<UserMatchFightDto>> GetFightsAsync(int userMatchId);
+    Task<(UserMatchFightDto? result, string? error)> AddFightAsync(int userMatchId, CreateUserMatchFightDto dto);
+    Task<bool> DeleteFightAsync(int userMatchId, int fightId);
+
     // ── Penalties ─────────────────────────────────────────────────────────────
     Task<IEnumerable<UserMatchPenaltyDto>> GetPenaltiesAsync(int userMatchId);
     Task<(UserMatchPenaltyDto? result, string? error)> AddPenaltyAsync(int userMatchId, CreateUserMatchPenaltyDto dto);

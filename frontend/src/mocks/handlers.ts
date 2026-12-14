@@ -93,6 +93,10 @@ const mockGoals = [
 
 const mockPenalties: object[] = []
 
+const mockFights = [
+    { id: 1, userMatchId: 1, rosterPlayerId: 2, playerFirstName: 'Tom', playerSurname: 'Wilson', outcome: 'Won' },
+]
+
 const mockSeasonStats = [
     { userId: 1, userName: 'Player One', totalPlus: 5, totalMinus: 3, earnings: 0.75, bettingBalance: 0 },
 ]
@@ -569,6 +573,7 @@ export const handlers = [
             points: um.id === 1 ? mockPoints : [],
             goals: um.id === 1 ? mockGoals : [],
             penalties: um.id === 1 ? mockPenalties : [],
+            fights: um.id === 1 ? mockFights : [],
         }))))
     }),
 
@@ -855,6 +860,25 @@ export const handlers = [
     }),
 
     rest.delete(`${BASE}/api/usermatches/:userMatchId/penalties/:penaltyId`, (_req, res, ctx) => {
+        return res(ctx.status(204))
+    }),
+
+    // ── UserMatch Fights ──────────────────────────────────────────────────────
+
+    rest.get(`${BASE}/api/usermatches/:userMatchId/fights`, (req, res, ctx) => {
+        if (Number(req.params.userMatchId) === 1) return res(ctx.json(mockFights))
+        return res(ctx.json([]))
+    }),
+
+    rest.post(`${BASE}/api/usermatches/:userMatchId/fights`, async (req, res, ctx) => {
+        const body = await req.json() as { rosterPlayerId: number; outcome: string }
+        return res(
+            ctx.status(201),
+            ctx.json({ id: 99, userMatchId: Number(req.params.userMatchId), rosterPlayerId: body.rosterPlayerId, playerFirstName: 'Connor', playerSurname: 'McDavid', outcome: body.outcome }),
+        )
+    }),
+
+    rest.delete(`${BASE}/api/usermatches/:userMatchId/fights/:fightId`, (_req, res, ctx) => {
         return res(ctx.status(204))
     }),
 

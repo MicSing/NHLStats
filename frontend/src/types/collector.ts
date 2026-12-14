@@ -1,6 +1,7 @@
 export type ProposalStatus = 'Proposed' | 'Confirmed' | 'Rejected'
 export type ProposalConfidence = 'Low' | 'Medium' | 'High'
-export type FightOutcome = 'Won' | 'Lost' | 'Draw'
+export type { FightOutcome } from './userMatch'
+import type { FightOutcome } from './userMatch'
 
 export interface ProposalAssist {
     /** Null: a computer-controlled (AI) teammate. */

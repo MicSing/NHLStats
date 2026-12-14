@@ -371,9 +371,9 @@ public class MatchEventProposalService : IMatchEventProposalService
         int? matchEventId;
         if (p.EventType == MatchEventType.Fight)
         {
-            var (fightError, _) = await ApplyFightAsync(p);
+            var (fightError, fightEventId) = await ApplyFightAsync(p);
             if (fightError != null) return (null, fightError, false);
-            matchEventId = null;
+            matchEventId = fightEventId;
         }
         else
         {
@@ -438,7 +438,8 @@ public class MatchEventProposalService : IMatchEventProposalService
         return await _db.SeasonRosterPlayers.AnyAsync(srp => srp.SeasonId == seasonId && srp.RosterPlayerId == rosterPlayerId);
     }
 
-    private async Task<(string? error, int? fightId)> ApplyFightAsync(MatchEventProposal p)
+    /// <summary>Records the user's fight and its match event; returns the event's id.</summary>
+    private async Task<(string? error, int? matchEventId)> ApplyFightAsync(MatchEventProposal p)
     {
         if (!p.UserId.HasValue || !p.FightOutcome.HasValue)
             return ("A fight needs the user who fought and its outcome.", null);
@@ -458,7 +459,22 @@ public class MatchEventProposalService : IMatchEventProposalService
         };
         _db.UserMatchFights.Add(fight);
         await _db.SaveChangesAsync();
-        return (null, fight.Id);
+
+        var maxOrder = await _db.MatchEvents.Where(e => e.MatchId == p.MatchId)
+            .Select(e => (int?)e.OrderIndex).MaxAsync() ?? 0;
+        var evt = new MatchEvent
+        {
+            MatchId = p.MatchId,
+            OrderIndex = maxOrder + 1,
+            EventType = MatchEventType.Fight,
+            IsOpponent = false,
+            EventSubtype = fight.Outcome.ToString(),
+            UserMatchFightId = fight.Id,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.MatchEvents.Add(evt);
+        await _db.SaveChangesAsync();
+        return (null, evt.Id);
     }
 
     // ─── Statistics (no money) ────────────────────────────────────────────────

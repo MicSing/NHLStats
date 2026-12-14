@@ -30,6 +30,7 @@ public class MatchEventService : IMatchEventService
         var goal = e.UserMatchGoal;
         var penalty = e.UserMatchPenalty;
         var point = e.UserMatchPoint;
+        var fight = e.UserMatchFight;
 
         string? playerName = null;
         int? rosterPlayerId = null;
@@ -60,6 +61,13 @@ public class MatchEventService : IMatchEventService
             userName = point.UserMatch?.User?.Name;
             pointReasonName = point.PointReason?.Name;
             pointType = point.PointReason?.PointType;
+        }
+        else if (fight != null)
+        {
+            rosterPlayerId = fight.RosterPlayerId;
+            playerName = fight.RosterPlayer == null ? null : $"{fight.RosterPlayer.FirstName} {fight.RosterPlayer.Surname}".Trim();
+            userMatchId = fight.UserMatchId;
+            userName = fight.UserMatch?.User?.Name;
         }
 
         // Our goal that no user scored is a computer-controlled (AI) teammate's goal.
@@ -92,7 +100,9 @@ public class MatchEventService : IMatchEventService
             e.Period,
             e.GameClock,
             isAi,
-            assists ?? []);
+            assists ?? [],
+            e.UserMatchFightId,
+            fight?.Outcome);
     }
 
     public async Task<IEnumerable<MatchEventDto>> GetEventsByMatchAsync(int matchId)
@@ -113,6 +123,11 @@ public class MatchEventService : IMatchEventService
                 .ThenInclude(p => p!.PointReason)
             .Include(e => e.UserMatchPoint)
                 .ThenInclude(p => p!.UserMatch)
+                    .ThenInclude(um => um!.User)
+            .Include(e => e.UserMatchFight)
+                .ThenInclude(f => f!.RosterPlayer)
+            .Include(e => e.UserMatchFight)
+                .ThenInclude(f => f!.UserMatch)
                     .ThenInclude(um => um!.User)
             .Include(e => e.AiRosterPlayer)
             .Where(e => e.MatchId == matchId)
@@ -156,6 +171,10 @@ public class MatchEventService : IMatchEventService
             .FirstOrDefaultAsync(m => m.Id == matchId);
         if (match == null)
             return (null, $"Match {matchId} not found.");
+
+        // A fight belongs to a user and a player: it is recorded through the user's fights.
+        if (dto.EventType == MatchEventType.Fight)
+            return (null, "Fights are recorded for a user: POST /api/usermatches/{userMatchId}/fights.");
 
         var maxOrder = await _db.MatchEvents
             .Where(e => e.MatchId == matchId)
@@ -293,6 +312,11 @@ public class MatchEventService : IMatchEventService
         {
             var pt = await _db.UserMatchPoints.FindAsync(evt.UserMatchPointId.Value);
             if (pt != null) _db.UserMatchPoints.Remove(pt);
+        }
+        else if (evt.UserMatchFightId.HasValue)
+        {
+            var fight = await _db.UserMatchFights.FindAsync(evt.UserMatchFightId.Value);
+            if (fight != null) _db.UserMatchFights.Remove(fight);
         }
         else if (evt.EventType == MatchEventType.Goal && match != null)
         {

@@ -12,6 +12,8 @@ public class MatchEvent
     public int? UserMatchGoalId { get; set; }
     public int? UserMatchPenaltyId { get; set; }
     public int? UserMatchPointId { get; set; }
+    /// <summary>For <see cref="MatchEventType.Fight"/>: the user's fight (player and outcome).</summary>
+    public int? UserMatchFightId { get; set; }
 
     /// <summary>
     /// For our goal that no user scored: the computer-controlled (AI) roster player who scored it,
@@ -30,5 +32,6 @@ public class MatchEvent
     public UserMatchGoal? UserMatchGoal { get; set; }
     public UserMatchPenalty? UserMatchPenalty { get; set; }
     public UserMatchPoint? UserMatchPoint { get; set; }
+    public UserMatchFight? UserMatchFight { get; set; }
     public RosterPlayer? AiRosterPlayer { get; set; }
 }

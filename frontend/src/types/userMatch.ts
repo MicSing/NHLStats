@@ -38,6 +38,23 @@ export interface UserMatchPenalty {
     count: number
 }
 
+export type FightOutcome = 'Won' | 'Lost' | 'Draw'
+
+/** A fight a user's player took part in during a match (statistics only). */
+export interface UserMatchFight {
+    id: number
+    userMatchId: number
+    rosterPlayerId: number | null
+    playerFirstName: string | null
+    playerSurname: string | null
+    outcome: FightOutcome
+}
+
+export interface CreateUserMatchFightDto {
+    rosterPlayerId: number
+    outcome: FightOutcome
+}
+
 export interface CreateUserMatchPointDto {
     pointReasonId: number
     count: number
@@ -60,4 +77,5 @@ export interface UserMatchDetails {
     points: UserMatchPoint[]
     goals: UserMatchGoal[]
     penalties: UserMatchPenalty[]
+    fights: UserMatchFight[]
 }

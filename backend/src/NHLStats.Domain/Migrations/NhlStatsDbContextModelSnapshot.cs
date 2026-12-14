@@ -392,6 +392,9 @@ namespace NHLStats.Domain.Migrations
                     b.Property<int?>("Period")
                         .HasColumnType("int");
 
+                    b.Property<int?>("UserMatchFightId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("UserMatchGoalId")
                         .HasColumnType("int");
 
@@ -404,6 +407,8 @@ namespace NHLStats.Domain.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AiRosterPlayerId");
+
+                    b.HasIndex("UserMatchFightId");
 
                     b.HasIndex("UserMatchGoalId");
 
@@ -1761,6 +1766,11 @@ namespace NHLStats.Domain.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("NHLStats.Domain.Entities.UserMatchFight", "UserMatchFight")
+                        .WithMany()
+                        .HasForeignKey("UserMatchFightId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("NHLStats.Domain.Entities.UserMatchGoal", "UserMatchGoal")
                         .WithMany()
                         .HasForeignKey("UserMatchGoalId")
@@ -1779,6 +1789,8 @@ namespace NHLStats.Domain.Migrations
                     b.Navigation("AiRosterPlayer");
 
                     b.Navigation("Match");
+
+                    b.Navigation("UserMatchFight");
 
                     b.Navigation("UserMatchGoal");
 
