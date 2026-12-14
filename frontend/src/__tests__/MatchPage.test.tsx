@@ -382,4 +382,41 @@ describe('MatchPage', () => {
             expect(screen.queryByRole('button', { name: /^fight won$/i })).not.toBeInTheDocument()
         })
     })
+    describe('player colours', () => {
+        function useTwoColouredPlayers() {
+            const ums = [
+                { id: 1, userId: 1, userName: 'Player One', matchId: 10, seasonId: 1 },
+                { id: 3, userId: 2, userName: 'Player Two', matchId: 10, seasonId: 1 },
+            ]
+            server.use(
+                rest.get(`${BASE}/api/seasons/1/matches/10/usermatches/details`, (_req, res, ctx) =>
+                    res(ctx.json(ums.map((um) => ({ userMatch: um, points: [], goals: [], penalties: [], fights: [] })))),
+                ),
+                rest.get(`${BASE}/api/matches/10/colors`, (_req, res, ctx) =>
+                    res(ctx.json([
+                        { userId: 1, name: 'Player One', position: 'C', color: 'red', source: 'season', seasonColor: 'red' },
+                        { userId: 2, name: 'Player Two', position: 'D', color: 'blue', source: 'season', seasonColor: 'blue' },
+                    ])),
+                ),
+            )
+        }
+
+        test('shows each player\'s colour on the card and in the quick-jump bar', async () => {
+            useTwoColouredPlayers()
+            renderMatchPage()
+            const jumpOne = await screen.findByRole('button', { name: /player one/i })
+            expect(await within(jumpOne).findByRole('img', { name: 'red' })).toBeInTheDocument()
+            expect(within(screen.getByRole('button', { name: /player two/i })).getByRole('img', { name: 'blue' })).toBeInTheDocument()
+            // one dot in the jump bar and one in the card header per player
+            expect(screen.getAllByRole('img', { name: 'red' })).toHaveLength(2)
+            expect(screen.getAllByRole('img', { name: 'blue' })).toHaveLength(2)
+        })
+
+        test('shows no colours when not authenticated', async () => {
+            useTwoColouredPlayers()
+            renderMatchPage({ authenticated: false })
+            await screen.findByRole('button', { name: /player two/i })
+            expect(screen.queryByRole('img', { name: 'red' })).toBeNull()
+        })
+    })
 })

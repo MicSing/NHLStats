@@ -28,6 +28,7 @@ import type { RosterPlayer } from '../types/roster'
 import type { PointReason, PointType } from '../types/pointReason'
 import apiClient from '../services/apiClient'
 import SearchableSelect from './SearchableSelect'
+import { ColorDot } from './ColorSelect'
 import Modal from './Modal'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../context/ToastContext'
@@ -55,6 +56,8 @@ interface Props {
     pointsEnabled?: boolean
     /** The match is in the shootout: only the SO goal button is offered (and it is hidden otherwise). */
     isShootout?: boolean
+    /** The player's ring colour in this match (admin only); undefined shows the plain active dot. */
+    color?: string | null
     onChanged: (extraUserMatchId?: number) => void
     onDeleted?: () => void
     onGoalAdded?: () => Promise<void>
@@ -77,6 +80,7 @@ export default function UserMatchCard({
     isAuth,
     pointsEnabled = true,
     isShootout = false,
+    color,
     onChanged,
     onDeleted,
     onGoalAdded,
@@ -439,7 +443,9 @@ export default function UserMatchCard({
                 <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold">
                     <UserIcon size={16} className="text-text-muted shrink-0" />
                     <span className="truncate">{um.userName}</span>
-                    <span className="h-2 w-2 bg-success rounded-full animate-pulse shrink-0" />
+                    {color === undefined
+                        ? <span className="h-2 w-2 bg-success rounded-full animate-pulse shrink-0" />
+                        : <ColorDot color={color} />}
                 </h2>
                 <div className="flex items-center gap-2 sm:gap-3">
                     <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono bg-bg px-2.5 sm:px-3 py-1 rounded-full border border-border">

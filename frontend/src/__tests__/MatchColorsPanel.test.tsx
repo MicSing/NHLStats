@@ -32,6 +32,18 @@ describe('MatchColorsPanel', () => {
         expect(screen.getByLabelText('Colour for Michal')).toHaveValue('red')
     })
 
+    test('reports the colours when loaded and when changed', async () => {
+        getMock.mockResolvedValue([row])
+        putMock.mockResolvedValue([{ ...row, color: 'red', source: 'match' }])
+        const onColorsChange = vi.fn()
+        renderWithProviders(<MatchColorsPanel matchId={3} onColorsChange={onColorsChange} />)
+
+        await waitFor(() => expect(onColorsChange).toHaveBeenLastCalledWith([row]))
+        await userEvent.click(await screen.findByRole('button', { name: /player colours/i }))
+        await userEvent.selectOptions(screen.getByLabelText('Colour for Michal'), 'red')
+        await waitFor(() => expect(onColorsChange).toHaveBeenLastCalledWith([{ ...row, color: 'red', source: 'match' }]))
+    })
+
     test('renders nothing without users', async () => {
         getMock.mockResolvedValue([])
         renderWithProviders(<MatchColorsPanel matchId={3} />)

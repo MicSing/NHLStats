@@ -42,3 +42,38 @@ describe('UserMatchCard action buttons', () => {
         }
     })
 })
+
+describe('UserMatchCard player colour', () => {
+    function renderWithColor(color: string | null | undefined) {
+        renderWithProviders(
+            <UserMatchCard
+                userMatch={userMatch}
+                points={[]}
+                goals={[]}
+                penalties={[]}
+                roster={[]}
+                pointReasons={[]}
+                allUserMatches={[userMatch]}
+                isAuth
+                color={color}
+                onChanged={() => {}}
+            />,
+        )
+    }
+
+    test('shows the player ring colour next to the name', () => {
+        renderWithColor('red')
+        const dot = screen.getByRole('img', { name: 'red' })
+        expect(dot).toHaveStyle({ backgroundColor: '#e5484d' })
+    })
+
+    test('shows a hollow dot when the player has no colour', () => {
+        renderWithColor(null)
+        expect(screen.getByRole('img', { name: 'no colour' })).toBeInTheDocument()
+    })
+
+    test('without colours it shows no colour dot', () => {
+        renderWithColor(undefined)
+        expect(screen.queryByRole('img', { name: /red|no colour/ })).toBeNull()
+    })
+})
