@@ -27,7 +27,7 @@ export const releaseNotes: ReleaseNote[] = [
                 'Na mobile sa v stávkach zobrazuje len najbližší zápas, ďalšie zápasy si rozbalíš tlačidlom.',
                 'Prehľad: sezóny bez plus/mínus bodov sú predvolene skryté, zobraziť ich môžeš prepínačom.',
                 'V tabuľke sezóny a zápasu pribudol stĺpec bitiek (vyhrané – prehraté).',
-                'Financie: preplatok sa zobrazuje ako tvoj kredit.',
+                'Financie: ak máš z výhier na stávkach viac, než koľko máš čiarok, rozdiel sa zobrazí ako tvoj kredit a odpočíta sa z ďalších čiarok.',
             ],
             en: [
                 'New period bets: bet on a player or team scoring or taking a penalty in a specific period, including overtime. Betting markets are now split into Match, Players and Periods tabs.',
@@ -36,7 +36,7 @@ export const releaseNotes: ReleaseNote[] = [
                 'On mobile, betting shows only the next match; tap the button to show the rest.',
                 'Dashboard: seasons without plus/minus points are hidden by default; turn them on with a switch.',
                 'The season and match tables have a new fights column (won – lost).',
-                'Finance: an overpayment is shown as your credit.',
+                'Finance: if your betting winnings are more than your minus points, the difference is shown as your credit and is taken off your next minus points.',
             ],
         },
     },
