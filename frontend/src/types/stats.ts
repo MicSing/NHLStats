@@ -60,6 +60,8 @@ export interface WeeklyMatchUser {
     betWonAmount: number | null
     betType: 'TeamWin' | 'UserGoal' | 'UserPenalty' | null
     betTargetName: string | null
+    fightsWon: number
+    fightsLost: number
 }
 
 export interface WeeklyMatch {
@@ -137,6 +139,8 @@ export interface UserSeasonTotals {
     totalGoals: number
     totalPenalties: number
     gamesPlayed: number
+    fightsWon: number
+    fightsLost: number
 }
 
 // --- Season Totals from /api/stats/season endpoint ---
@@ -150,6 +154,8 @@ export interface SeasonUserData {
     earnings: number
     bettingBalance: number
     gamesPlayed: number
+    fightsWon?: number
+    fightsLost?: number
 }
 
 export interface SeasonalUserData {

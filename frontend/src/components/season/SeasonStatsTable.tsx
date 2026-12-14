@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import FightRecord from './FightRecord'
 import type { UserSeasonStats, UserSeasonTotals } from '../../types/stats'
 
 export type StatsPhaseFilter = 'All' | 'RegularSeason' | 'Playoff'
@@ -56,6 +57,7 @@ export default function SeasonStatsTable({ stats, userTotals, showPhaseSwitch, p
                             <th className="py-2 px-2 sm:py-3 sm:px-4 font-semibold text-center">−</th>
                             <th className="py-2 px-2 sm:py-3 sm:px-4 font-semibold text-center">{t('season.goals')}</th>
                             <th className="py-2 px-2 sm:py-3 sm:px-4 font-semibold text-center">{t('season.penalties')}</th>
+                            <th className="py-2 px-2 sm:py-3 sm:px-4 font-semibold text-center" title={t('season.fightsFull')}>{t('season.fights')}</th>
                             <th className="py-2 px-2.5 sm:py-3 sm:px-5 font-semibold text-center">{t('season.earnings', { defaultValue: 'Earnings' })}</th>
                         </tr>
                     </thead>
@@ -70,6 +72,7 @@ export default function SeasonStatsTable({ stats, userTotals, showPhaseSwitch, p
                                     <td className="py-2 px-2 sm:py-3 sm:px-4 text-center text-danger font-bold tabular-nums">{s.totalMinus}</td>
                                     <td className="py-2 px-2 sm:py-3 sm:px-4 text-center text-text-muted group-hover:text-text transition-colors font-medium tabular-nums">{totals?.totalGoals ?? 0}</td>
                                     <td className="py-2 px-2 sm:py-3 sm:px-4 text-center text-text-muted group-hover:text-text transition-colors font-medium tabular-nums">{totals?.totalPenalties ?? 0}</td>
+                                    <td className="py-2 px-2 sm:py-3 sm:px-4 text-center"><FightRecord won={totals?.fightsWon ?? 0} lost={totals?.fightsLost ?? 0} /></td>
                                     <td className="py-2 px-2.5 sm:py-3 sm:px-5 text-center text-text-muted group-hover:text-text transition-colors font-medium tabular-nums whitespace-nowrap">{s.earnings.toFixed(2)} €</td>
                                 </tr>
                             )

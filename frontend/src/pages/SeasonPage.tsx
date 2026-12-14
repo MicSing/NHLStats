@@ -205,6 +205,8 @@ export default function SeasonPage() {
             totalGoals: ud.totalGoals,
             totalPenalties: ud.totalPenalties,
             gamesPlayed: ud.gamesPlayed ?? 0,
+            fightsWon: ud.fightsWon ?? 0,
+            fightsLost: ud.fightsLost ?? 0,
         }))
         return { stats: seasonStats, userTotals: totals }
     }, [seasonId, activePhaseTotals, userNameById])

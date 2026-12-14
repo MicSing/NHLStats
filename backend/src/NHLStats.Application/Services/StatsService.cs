@@ -111,6 +111,14 @@ public class StatsService : IStatsService
 
         var gamesPlayedBySeasonAndUser = await CountGamesPlayedAsync(phase);
 
+        var fightCounts = await _db.UserMatchFights
+            .AsNoTracking()
+            .Where(f => f.UserMatch != null && (!phase.HasValue || (f.UserMatch.Match != null && f.UserMatch.Match.Phase == phase.Value)))
+            .GroupBy(f => new { f.UserMatch!.SeasonId, f.UserMatch.UserId, f.Outcome })
+            .Select(g => new { g.Key.SeasonId, g.Key.UserId, g.Key.Outcome, Count = g.Count() })
+            .ToListAsync();
+        var fightsBySeasonUserOutcome = fightCounts.ToDictionary(x => (x.SeasonId, x.UserId, x.Outcome), x => x.Count);
+
         var seasonIds = pointStats.Select(ps => ps.SeasonId)
             .Union(goalStats.Select(gs => gs.SeasonId))
             .Union(penaltyStats.Select(ps => ps.SeasonId))
@@ -157,7 +165,9 @@ public class StatsService : IStatsService
                         penaltyStat?.TotalPenalties ?? 0,
                         fin?.Earnings ?? 0m,
                         fin?.AvailableBalance ?? 0m,
-                        gamesPlayedBySeasonAndUser.GetValueOrDefault((s.Id, su.UserId)));
+                        gamesPlayedBySeasonAndUser.GetValueOrDefault((s.Id, su.UserId)),
+                        fightsBySeasonUserOutcome.GetValueOrDefault((s.Id, su.UserId, FightOutcome.Won)),
+                        fightsBySeasonUserOutcome.GetValueOrDefault((s.Id, su.UserId, FightOutcome.Lost)));
                 }).ToList();
 
                 return new SeasonalUserDataDto(s.Id, userData);
