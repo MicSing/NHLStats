@@ -156,4 +156,40 @@ public class MatchStatsServiceTests : IDisposable
         seasonResult.TotalPeriodMatches.Should().Be(3);
         seasonResult.Users.Single(u => u.UserId == user.Id).MatchesPlayed.Should().Be(3);
     }
+
+    [Fact]
+    public async Task GetLastPlayedDateAsync_ReturnsDateOfLatestCompletedMatch()
+    {
+        var home = new Team { Name = "Home", ShortName = "HOM" };
+        var away = new Team { Name = "Away", ShortName = "AWY" };
+        _db.Teams.AddRange(home, away);
+        var season = new Season { Name = "S", StartedOn = new DateTime(2026, 1, 1) };
+        _db.Seasons.Add(season);
+        await _db.SaveChangesAsync();
+
+        Match M(int n, DateTime? date, CompletionType c) => new()
+        {
+            SeasonId = season.Id, MatchNumber = n, MatchDate = date,
+            HomeTeamId = home.Id, AwayTeamId = away.Id, CompletionType = c,
+        };
+        _db.Matches.AddRange(
+            M(1, new DateTime(2026, 12, 4, 20, 0, 0), CompletionType.RegularTime),
+            M(2, new DateTime(2026, 12, 11, 21, 30, 0), CompletionType.Shootout),
+            M(3, new DateTime(2026, 12, 18, 20, 0, 0), CompletionType.None),
+            M(4, new DateTime(2026, 12, 19, 20, 0, 0), CompletionType.InProgress),
+            M(5, null, CompletionType.Overtime));
+        await _db.SaveChangesAsync();
+
+        var result = await _service.GetLastPlayedDateAsync();
+
+        result.Should().Be(new DateOnly(2026, 12, 11));
+    }
+
+    [Fact]
+    public async Task GetLastPlayedDateAsync_ReturnsNullWhenNothingWasPlayed()
+    {
+        var result = await _service.GetLastPlayedDateAsync();
+
+        result.Should().BeNull();
+    }
 }

@@ -6,8 +6,10 @@
  * admin-only work (e.g. the Collector, API keys, admin match entry tools).
  *
  * Add a new entry at the TOP. `id` must be unique and sort chronologically
- * (use the release date, YYYY-MM-DD); users see every entry newer than the
- * last one they closed.
+ * (use the release date, YYYY-MM-DD). An entry is shown only after a game night
+ * has been played on or after its `date` (one "played week" of news); users then
+ * see every such entry newer than the last one they closed. If no game night is
+ * played, nothing new is shown and the entries wait for the next one.
  */
 export interface ReleaseNote {
     id: string

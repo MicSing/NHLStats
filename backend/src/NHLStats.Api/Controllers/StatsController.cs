@@ -143,6 +143,18 @@ public class StatsController : ControllerBase
         _cache = cache;
     }
 
+    /// <summary>GET /api/stats/last-played-date</summary>
+    /// <remarks>
+    /// Date of the last played game night (latest finished match), or null. The frontend shows
+    /// release notes only once a game night has been played on or after their date.
+    /// </remarks>
+    [HttpGet("last-played-date")]
+    public async Task<IActionResult> GetLastPlayedDate()
+    {
+        var date = await _matchStats.GetLastPlayedDateAsync();
+        return Ok(new { lastPlayedDate = date?.ToString("yyyy-MM-dd") });
+    }
+
     /// <summary>GET /api/stats/earnings-by-season</summary>
     /// <remarks>
     /// Returns per-user earnings broken down by season for stacked chart display.
