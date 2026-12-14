@@ -181,6 +181,9 @@
         "gamesPlayedFull": "Games played",
         "goals": "Goals",
         "penalties": "Penalties",
+        "fights": "Fights",
+        "fightsFull": "Fights won – lost",
+        "fightsRecord": "Won {{won}}, lost {{lost}}",
         "earnings": "Earnings",
         "betBalance": "Bet Balance",
         "hostedTeam": "Hosted Team",
@@ -863,11 +866,9 @@
         "loggedInAs": "Logged in as",
         "fightWon": "Fight won",
         "fightLost": "Fight lost",
-        "fightDraw": "Fight drawn",
         "fight": "Fight",
         "fightWonShort": "W",
-        "fightLostShort": "L",
-        "fightDrawShort": "D"
+        "fightLostShort": "L"
     },
     "admin": {
         "users": {
@@ -1283,8 +1284,7 @@
         "fightOutcomeLabel": "Fight outcome",
         "fightOutcome": {
             "Won": "won",
-            "Lost": "lost",
-            "Draw": "draw"
+            "Lost": "lost"
         },
         "goalTypeLabel": "Goal type",
         "type": {

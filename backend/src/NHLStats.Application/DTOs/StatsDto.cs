@@ -99,7 +99,9 @@ public record WeeklyMatchUserDto(
     decimal? BetAmount,
     decimal? BetWonAmount,
     BetType? BetType,
-    string? BetTargetName);
+    string? BetTargetName,
+    int FightsWon = 0,
+    int FightsLost = 0);
 
 public record WeeklyMatchDto(
     int MatchId,
@@ -307,7 +309,9 @@ public record SeasonUserDataDto(
     int TotalPenalties,
     decimal Earnings,
     decimal BettingBalance,
-    int GamesPlayed);
+    int GamesPlayed,
+    int FightsWon = 0,
+    int FightsLost = 0);
 
 public record SeasonalUserDataDto(
     int SeasonId,

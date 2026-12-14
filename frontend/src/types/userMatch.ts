@@ -38,7 +38,7 @@ export interface UserMatchPenalty {
     count: number
 }
 
-export type FightOutcome = 'Won' | 'Lost' | 'Draw'
+export type FightOutcome = 'Won' | 'Lost'
 
 /** A fight a user's player took part in during a match (statistics only). */
 export interface UserMatchFight {

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { WeeklyMatchUser } from '../../types/stats'
 import type { UserMatchPoint, UserMatchGoal, UserMatchPenalty } from '../../types/userMatch'
+import FightRecord from './FightRecord'
 import { PointsTooltip, GoalsTooltip, PenaltiesTooltip } from './MatchTooltips'
 
 export interface MatchUserDetail {
@@ -36,6 +37,7 @@ export default function ExpandedMatchSection({ users, detail, ticketCounts }: Pr
                         <th className="py-2 px-1.5 sm:py-2.5 sm:px-3 font-bold text-center w-10 sm:w-12">○</th>
                         <th className="py-2 px-1.5 sm:py-2.5 sm:px-4 font-bold text-center w-12 sm:w-16">{t('season.goals')}</th>
                         <th className="py-2 px-1.5 sm:py-2.5 sm:px-4 font-bold text-center w-14 sm:w-20">{t('season.penalties')}</th>
+                        <th className="py-2 px-1.5 sm:py-2.5 sm:px-4 font-bold text-center w-12 sm:w-16" title={t('season.fightsFull')}>{t('season.fights')}</th>
                         <th className="py-2 px-1.5 sm:py-2.5 sm:px-4 font-bold text-center w-12 sm:w-16">{t('season.tickets')}</th>
                     </tr>
                 </thead>
@@ -77,6 +79,9 @@ export default function ExpandedMatchSection({ users, detail, ticketCounts }: Pr
                                         <span className="text-text-muted font-medium tabular-nums">{u.totalPenalties}</span>
                                         {ud && <PenaltiesTooltip penalties={ud.penalties} />}
                                     </div>
+                                </td>
+                                <td className="py-2 px-2 sm:py-2.5 sm:px-4 text-center">
+                                    <FightRecord won={u.fightsWon ?? 0} lost={u.fightsLost ?? 0} />
                                 </td>
                                 <td className="py-2 px-2 sm:py-2.5 sm:px-4 text-center">
                                     <span className="font-bold tabular-nums text-text">{ticketCounts?.[u.userName] ?? 0}</span>

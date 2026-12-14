@@ -69,6 +69,12 @@ public class MatchStatsService : IMatchStatsService
             .Select(p => new { p.UserMatch!.MatchId, p.UserMatch.UserId, p.Count })
             .ToListAsync();
 
+        var fightRows = await _db.UserMatchFights
+            .AsNoTracking()
+            .Where(f => f.UserMatch != null && matchIds.Contains(f.UserMatch.MatchId))
+            .Select(f => new { f.UserMatch!.MatchId, f.UserMatch.UserId, f.Outcome })
+            .ToListAsync();
+
         var legRows = await _db.BetLegs
             .AsNoTracking()
             .Include(l => l.Bet)
@@ -137,6 +143,7 @@ public class MatchStatsService : IMatchStatsService
         var allUserIds = pointRows.Select(r => r.UserId)
             .Union(goalRows.Select(r => r.UserId))
             .Union(penaltyRows.Select(r => r.UserId))
+            .Union(fightRows.Select(r => r.UserId))
             .Union(betsByMatchUser.Keys.Select(k => k.UserId))
             .Distinct()
             .ToList();
@@ -161,9 +168,17 @@ public class MatchStatsService : IMatchStatsService
             .GroupBy(r => (r.MatchId, r.UserId))
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
 
+        var userFightsByMatch = fightRows
+            .GroupBy(r => (r.MatchId, r.UserId))
+            .ToDictionary(
+                g => g.Key,
+                g => (Won: g.Count(x => x.Outcome == FightOutcome.Won),
+                      Lost: g.Count(x => x.Outcome == FightOutcome.Lost)));
+
         var matchUserPairs = pointRows.Select(r => (r.MatchId, r.UserId))
             .Union(goalRows.Select(r => (r.MatchId, r.UserId)))
             .Union(penaltyRows.Select(r => (r.MatchId, r.UserId)))
+            .Union(fightRows.Select(r => (r.MatchId, r.UserId)))
             .Union(betsByMatchUser.Keys.Select(k => (k.MatchId, k.UserId)))
             .Distinct()
             .ToList();
@@ -207,6 +222,7 @@ public class MatchStatsService : IMatchStatsService
                     var pts = userPointsByMatch.TryGetValue((m.Id, p.UserId), out var v) ? v : (Plus: 0, Minus: 0, Neutral: 0);
                     var goals = userGoalsByMatch.TryGetValue((m.Id, p.UserId), out var g) ? g : 0;
                     var pens = userPenaltiesByMatch.TryGetValue((m.Id, p.UserId), out var pen) ? pen : 0;
+                    var fights = userFightsByMatch.TryGetValue((m.Id, p.UserId), out var f) ? f : (Won: 0, Lost: 0);
                     betsByMatchUser.TryGetValue((m.Id, p.UserId), out var bet);
                     return new WeeklyMatchUserDto(
                         p.UserId,
@@ -220,7 +236,9 @@ public class MatchStatsService : IMatchStatsService
                         bet?.Amount,
                         bet != null && bet.WonAmount > 0 ? bet.WonAmount : null,
                         bet?.BetType,
-                        bet?.TargetName);
+                        bet?.TargetName,
+                        fights.Won,
+                        fights.Lost);
                 })
                 .OrderBy(u => u.UserId)
                 .ToList();

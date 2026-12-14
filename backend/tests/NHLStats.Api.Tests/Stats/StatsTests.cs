@@ -591,6 +591,69 @@ public class StatsTests : ApiTestBase
         thisUser.GetProperty("totalPlus").GetInt32().Should().BeGreaterThanOrEqualTo(0); // 4 + 2
     }
 
+    // ─── Fights won / lost ────────────────────────────────────────────────────
+
+    private async Task AddFightAsync(HttpClient client, int userMatchId, int rosterPlayerId, string outcome)
+    {
+        var resp = await client.PostAsJsonAsync($"/api/usermatches/{userMatchId}/fights", new { rosterPlayerId, outcome });
+        resp.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task SeasonTotals_include_fights_won_and_lost_per_user()
+    {
+        var client = await CreateAuthenticatedClientAsync();
+        var seasonId = await CreateSeasonAsync(client, "Fights Totals Season");
+        var player = await CreateUserAsync(client, "Fights Totals Player");
+        var other = await CreateUserAsync(client, "Fights Totals Other");
+        await AssignUserAsync(client, seasonId, player);
+        await AssignUserAsync(client, seasonId, other);
+        var roster = await CreateRosterPlayerAsync(client, seasonId, "Tie", "Domi");
+
+        var m1 = await CreateMatchAsync(client, seasonId, "2024-02-01T20:00:00");
+        var m2 = await CreateMatchAsync(client, seasonId, "2024-02-08T20:00:00");
+        var um1 = await CreateUserMatchAsync(client, seasonId, m1, player);
+        var um2 = await CreateUserMatchAsync(client, seasonId, m2, player);
+        await AddFightAsync(client, um1, roster, "Won");
+        await AddFightAsync(client, um1, roster, "Lost");
+        await AddFightAsync(client, um2, roster, "Won");
+
+        var body = await client.GetFromJsonAsync<JsonElement>("/api/stats/season");
+        var users = body.GetProperty("usersData").EnumerateArray()
+            .Single(s => s.GetProperty("seasonId").GetInt32() == seasonId)
+            .GetProperty("usersData").EnumerateArray().ToList();
+        var p = users.Single(u => u.GetProperty("userId").GetInt32() == player);
+        var o = users.Single(u => u.GetProperty("userId").GetInt32() == other);
+
+        p.GetProperty("fightsWon").GetInt32().Should().Be(2);
+        p.GetProperty("fightsLost").GetInt32().Should().Be(1);
+        o.GetProperty("fightsWon").GetInt32().Should().Be(0);
+        o.GetProperty("fightsLost").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Weekly_match_users_include_fights_won_and_lost()
+    {
+        var client = await CreateAuthenticatedClientAsync();
+        var seasonId = await CreateSeasonAsync(client, "Fights Weekly Season");
+        var player = await CreateUserAsync(client, "Fights Weekly Player");
+        await AssignUserAsync(client, seasonId, player);
+        var roster = await CreateRosterPlayerAsync(client, seasonId, "Bob", "Probert");
+
+        var matchId = await CreateMatchAsync(client, seasonId, "2024-03-01T20:00:00");
+        var um = await CreateUserMatchAsync(client, seasonId, matchId, player);
+        await AddFightAsync(client, um, roster, "Won");
+        await AddFightAsync(client, um, roster, "Lost");
+        await AddFightAsync(client, um, roster, "Lost");
+
+        var body = await client.GetFromJsonAsync<JsonElement>($"/api/seasons/{seasonId}/stats/weekly");
+        var user = body[0].GetProperty("matches")[0].GetProperty("users").EnumerateArray()
+            .Single(u => u.GetProperty("userId").GetInt32() == player);
+
+        user.GetProperty("fightsWon").GetInt32().Should().Be(1);
+        user.GetProperty("fightsLost").GetInt32().Should().Be(2);
+    }
+
     // ─── GET /api/seasons/{id}/stats/weekly — Weekly grouping ─────────────────
 
     [Fact]

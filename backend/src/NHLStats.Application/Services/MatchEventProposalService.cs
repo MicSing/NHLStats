@@ -189,8 +189,8 @@ public class MatchEventProposalService : IMatchEventProposalService
             else if (e.Assists is { Count: > 0 } && (e.EventType != MatchEventType.Goal || e.IsOpponent)) error = "Assists can only be recorded on our goals.";
             else if (e.Assists?.FirstOrDefault(a => (a.UserId.HasValue && !seasonUserIds.Contains(a.UserId.Value)) || !seasonRosterIds.Contains(a.RosterPlayerId)) is { } badAssist)
                 error = $"Assist user {badAssist.UserId?.ToString() ?? "AI"} / player {badAssist.RosterPlayerId} is not in this season.";
-            else if (e.EventType == MatchEventType.Fight && (e.IsOpponent || !e.UserId.HasValue || !e.FightOutcome.HasValue))
-                error = "A fight needs the user who fought and its outcome (Won, Lost, Draw).";
+            else if (e.EventType == MatchEventType.Fight && (e.IsOpponent || !e.UserId.HasValue || !e.FightOutcome.HasValue || !Enum.IsDefined(e.FightOutcome.Value)))
+                error = "A fight needs the user who fought and its outcome (Won or Lost).";
 
             if (error != null)
             {
@@ -337,7 +337,11 @@ public class MatchEventProposalService : IMatchEventProposalService
         }
         if (dto.GoalType.HasValue) p.GoalType = dto.GoalType;
         if (dto.EventSubtype != null) p.EventSubtype = dto.EventSubtype;
-        if (dto.FightOutcome.HasValue) p.FightOutcome = dto.FightOutcome;
+        if (dto.FightOutcome.HasValue)
+        {
+            if (!Enum.IsDefined(dto.FightOutcome.Value)) return (null, "A fight is either won or lost.", false);
+            p.FightOutcome = dto.FightOutcome;
+        }
         if (dto.Assists != null)
         {
             if (dto.Assists.Count > 2) return (null, "At most 2 assists per goal.", false);
@@ -504,7 +508,7 @@ public class MatchEventProposalService : IMatchEventProposalService
                 var g = goals.GetValueOrDefault(u.UserId);
                 var a = assists.GetValueOrDefault(u.UserId);
                 return new UserCollectorStatsDto(u.UserId, u.Name, g, a, g + a,
-                    F(u.UserId, FightOutcome.Won), F(u.UserId, FightOutcome.Lost), F(u.UserId, FightOutcome.Draw));
+                    F(u.UserId, FightOutcome.Won), F(u.UserId, FightOutcome.Lost));
             })
             .OrderByDescending(x => x.Points).ThenBy(x => x.UserName)
             .ToList();

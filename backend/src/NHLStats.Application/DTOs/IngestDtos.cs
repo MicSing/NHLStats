@@ -133,5 +133,4 @@ public record UserCollectorStatsDto(
     int Assists,
     int Points,
     int FightsWon,
-    int FightsLost,
-    int FightsDraw);
+    int FightsLost);
