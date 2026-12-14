@@ -491,7 +491,7 @@
         "guardianAngel":        { "name": "Guardian Angel",       "desc": "Najviac týždňov bez mínusky (min. 4 zápasy v týždni) v sezóne spomedzi všetkých hráčov" },
         "ladyByng":             { "name": "Lady Byng",            "desc": "Najmenej trestov v sezóne spomedzi všetkých hráčov" },
         "ownGoalDisaster":      { "name": "Own Goal Disaster",    "desc": "Vlastný gól alebo fatálna chyba v obrane v zápase" },
-        "thePerfectGame":       { "name": "The Perfect Game",     "desc": "≥1 gól, 0 trestov, 0 mínusiek a vyhratá stávka v zápase" },
+        "thePerfectGame":       { "name": "The Perfect Game",     "desc": "≥1 gól, 0 trestov, 0 mínusiek, vyhratá bitka bez prehratej bitky a vyhratá stávka v zápase" },
         "parlayMaster":         { "name": "Parlay Master",        "desc": "Vyhratý tiket s ≥3 tipmi" },
         "underdogKing":         { "name": "Underdog King",        "desc": "Vyhratá stávka s kurzom ≥ 4.00" },
         "hotStreak":            { "name": "Hot Streak",           "desc": "Séria aspoň 5 vyhratých stávok v rade" },
