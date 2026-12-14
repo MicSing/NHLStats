@@ -24,6 +24,7 @@ import MatchQuickActionsBar from '../components/MatchQuickActionsBar'
 import MatchEventTimeline from '../components/MatchEventTimeline'
 import UserMatchCard from '../components/UserMatchCard'
 import MatchColorsPanel from '../components/MatchColorsPanel'
+import { ColorDot } from '../components/ColorSelect'
 import MatchProposalsPanel from '../components/MatchProposalsPanel'
 
 interface UserMatchData {
@@ -68,6 +69,9 @@ export default function MatchPage() {
     const [pointReasons, setPointReasons] = useState<PointReason[]>([])
     const [loading, setLoading] = useState(true)
     const [resetting, setResetting] = useState(false)
+    // userId → ring colour in this match; only loaded for admins (the colours panel fetches them)
+    const [userColors, setUserColors] = useState<Record<number, string | null>>({})
+    const colorOf = (userId: number) => (userId in userColors ? userColors[userId] : undefined)
 
     const loadUserMatchData = async (userMatchId: number) => {
         if (!seasonId || !matchId) return
@@ -357,7 +361,12 @@ export default function MatchPage() {
                 />
 
                 {/* Ring colours the Collector looks for in this match */}
-                {token && <MatchColorsPanel matchId={Number(matchId)} />}
+                {token && (
+                    <MatchColorsPanel
+                        matchId={Number(matchId)}
+                        onColorsChange={(rows) => setUserColors(Object.fromEntries(rows.map((r) => [r.userId, r.color])))}
+                    />
+                )}
 
                 {/* Events proposed by the Collector app, waiting for review */}
                 {token && (
@@ -399,8 +408,9 @@ export default function MatchPage() {
                                 <button
                                     key={`jump-${um.id}`}
                                     onClick={() => handleJumpToUser(um.id)}
-                                    className="bg-bg hover:bg-primary/10 text-text-muted hover:text-primary border border-border hover:border-primary/40 px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
+                                    className="flex items-center gap-1.5 bg-bg hover:bg-primary/10 text-text-muted hover:text-primary border border-border hover:border-primary/40 px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
                                 >
+                                    {colorOf(um.userId) !== undefined && <ColorDot color={colorOf(um.userId)} />}
                                     {um.userName}
                                 </button>
                             ))}
@@ -425,6 +435,7 @@ export default function MatchPage() {
                             isAuth={!!token}
                             pointsEnabled={season?.pointsEnabled ?? true}
                             isShootout={currentPeriod === 'SO'}
+                            color={colorOf(userMatch.userId)}
                             onChanged={(extraId) => {
                                 void loadUserMatchData(userMatch.id)
                                 if (extraId !== undefined) void loadUserMatchData(extraId)

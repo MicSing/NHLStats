@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import apiClient from '../services/apiClient'
 import { useToast } from '../context/ToastContext'
@@ -15,22 +15,33 @@ export interface MatchUserColor {
 }
 
 /** Ring colour of each user in this match: the season colour unless changed for this match. */
-export default function MatchColorsPanel({ matchId }: { matchId: number }) {
+export default function MatchColorsPanel({ matchId, onColorsChange }: {
+    matchId: number
+    /** Called with every user's colour whenever they are loaded or changed. */
+    onColorsChange?: (rows: MatchUserColor[]) => void
+}) {
     const { t } = useTranslation()
     const toast = useToast()
     const name = useColorName()
     const [rows, setRows] = useState<MatchUserColor[]>([])
     const [open, setOpen] = useState(false)
+    const onColorsChangeRef = useRef(onColorsChange)
+    useEffect(() => { onColorsChangeRef.current = onColorsChange })
+
+    const update = (next: MatchUserColor[]) => {
+        setRows(next)
+        onColorsChangeRef.current?.(next)
+    }
 
     useEffect(() => {
         apiClient.get<MatchUserColor[]>(`/api/matches/${matchId}/colors`)
-            .then((r) => setRows(Array.isArray(r) ? r : []))
-            .catch(() => setRows([]))
+            .then((r) => update(Array.isArray(r) ? r : []))
+            .catch(() => update([]))
     }, [matchId])
 
     const change = async (userId: number, color: string | null) => {
         try {
-            setRows(await apiClient.put<MatchUserColor[]>(`/api/matches/${matchId}/users/${userId}/color`, { color }))
+            update(await apiClient.put<MatchUserColor[]>(`/api/matches/${matchId}/users/${userId}/color`, { color }))
         } catch {
             toast.error(t('toast.operationFailed'))
         }

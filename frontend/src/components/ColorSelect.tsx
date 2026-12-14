@@ -5,6 +5,21 @@ export function Swatch({ color }: { color: string | null | undefined }) {
     return <span className="inline-block w-4 h-4 rounded-full border-2 border-border shrink-0" style={{ borderColor: css }} aria-hidden />
 }
 
+/** A player's ring colour as a filled dot; a hollow dot when they have none. */
+export function ColorDot({ color, className = 'h-2.5 w-2.5' }: { color: string | null | undefined; className?: string }) {
+    const name = useColorName()
+    const css = color ? (RING_COLORS[color] ?? color) : undefined
+    return (
+        <span
+            role="img"
+            aria-label={name(color)}
+            title={name(color)}
+            className={`inline-block rounded-full shrink-0 border ${css ? 'border-black/20' : 'border-text-muted'} ${className}`}
+            style={css ? { backgroundColor: css } : undefined}
+        />
+    )
+}
+
 interface Props {
     /** The colour set at this level, or null when it is inherited. */
     value: string | null
