@@ -349,7 +349,7 @@
         "balanceSummary": "Balance Summary",
         "canBeCollected": "Can Be Collected",
         "credit": "Credit {{amount}}",
-        "creditHint": "Overpaid – offsets future minus points. No betting while in credit.",
+        "creditHint": "Not enough minus points – after payouts you have more plus points than minus points. The credit is taken off future minus points. No betting while in credit.",
         "totalCollected": "Total Collected",
         "totalExpenses": "Total Expenses",
         "remaining": "Remaining"
@@ -1345,5 +1345,9 @@
         "cyan": "cyan",
         "blue": "blue",
         "pink": "pink"
+    },
+    "releaseNotes": {
+        "title": "What's new",
+        "gotIt": "Got it"
     }
 }

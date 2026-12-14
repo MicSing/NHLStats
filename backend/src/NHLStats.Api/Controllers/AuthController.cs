@@ -336,6 +336,37 @@ public class AuthController : ControllerBase
         return Ok(new { message = "Password changed successfully" });
     }
 
+    /// <summary>GET /api/auth/release-notes/seen — newest release note the signed-in login has closed.</summary>
+    [Authorize]
+    [HttpGet("release-notes/seen")]
+    public async Task<IActionResult> GetReleaseNotesSeen()
+    {
+        var user = await GetCurrentUser();
+        if (user == null) return Unauthorized();
+        return Ok(new { lastSeenId = user.LastSeenReleaseNoteId });
+    }
+
+    /// <summary>PUT /api/auth/release-notes/seen — marks release notes up to <c>id</c> as seen (never moves back).</summary>
+    [Authorize]
+    [HttpPut("release-notes/seen")]
+    public async Task<IActionResult> MarkReleaseNotesSeen(MarkReleaseNotesSeenDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Id) || dto.Id.Length > 32)
+            return BadRequest(new { error = "A release note id of 1-32 characters is required" });
+
+        var user = await GetCurrentUser();
+        if (user == null) return Unauthorized();
+
+        if (user.LastSeenReleaseNoteId == null || string.CompareOrdinal(dto.Id, user.LastSeenReleaseNoteId) > 0)
+        {
+            user.LastSeenReleaseNoteId = dto.Id;
+            var result = await _userManager.UpdateAsync(user);
+            if (!result.Succeeded) return BadRequest(result.Errors.Select(e => e.Description));
+        }
+
+        return NoContent();
+    }
+
     private async Task<ApplicationUser?> GetCurrentUser()
     {
         var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
@@ -424,6 +455,11 @@ public class AttachUserDto
 public class UpdateLoginRolesDto
 {
     public List<string> Roles { get; set; } = [];
+}
+
+public class MarkReleaseNotesSeenDto
+{
+    public string? Id { get; set; }
 }
 
 public class ChangePasswordDto

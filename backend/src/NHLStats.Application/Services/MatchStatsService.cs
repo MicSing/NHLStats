@@ -15,6 +15,23 @@ public class MatchStatsService : IMatchStatsService
         _db = db;
     }
 
+    public async Task<IReadOnlyList<DateOnly>> GetRecentPlayedDatesAsync(int count)
+    {
+        var dates = await _db.Matches
+            .AsNoTracking()
+            .Where(m => m.MatchDate != null
+                && m.CompletionType != CompletionType.None
+                && m.CompletionType != CompletionType.InProgress)
+            .Select(m => m.MatchDate!.Value)
+            .ToListAsync();
+        return dates
+            .Select(DateOnly.FromDateTime)
+            .Distinct()
+            .OrderByDescending(d => d)
+            .Take(count)
+            .ToList();
+    }
+
     public async Task<IEnumerable<WeekGroupDto>> GetMatchesGroupedByWeekAsync(int seasonId)
     {
         var matches = await _db.Matches

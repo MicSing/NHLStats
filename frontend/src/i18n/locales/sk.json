@@ -349,7 +349,7 @@
         "balanceSummary": "Súhrn zostatku",
         "canBeCollected": "Na vyzbieranie",
         "credit": "Kredit {{amount}}",
-        "creditHint": "Preplatok – započíta sa s ďalšími mínusovými bodmi. Kým je kredit, stávkovať sa nedá.",
+        "creditHint": "Nedostatok čiarok – po vyplatení máš viac plusiek ako čiarok. Kredit sa odpočíta z ďalších čiarok. Kým je kredit, stávkovať sa nedá.",
         "totalCollected": "Celkom vyzbierané",
         "totalExpenses": "Celkové výdavky",
         "remaining": "Zostáva"
@@ -1380,5 +1380,9 @@
         "cyan": "tyrkysová",
         "blue": "modrá",
         "pink": "ružová"
+    },
+    "releaseNotes": {
+        "title": "Čo je nové",
+        "gotIt": "Rozumiem"
     }
 }

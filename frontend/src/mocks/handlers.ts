@@ -288,6 +288,15 @@ const mockExpenses = [
 // --------------- Handlers ---------------
 
 export const handlers = [
+    // Release notes gate
+    rest.get(`${BASE}/api/stats/last-played-date`, (_req, res, ctx) =>
+        res(ctx.json({ lastPlayedDate: null, previousPlayedDate: null })),
+    ),
+    rest.get(`${BASE}/api/auth/release-notes/seen`, (_req, res, ctx) =>
+        res(ctx.json({ lastSeenId: null })),
+    ),
+    rest.put(`${BASE}/api/auth/release-notes/seen`, (_req, res, ctx) => res(ctx.status(204))),
+
     // Auth
     rest.post(`${BASE}/api/auth/login`, async (req, res, ctx) => {
         const body = await req.json() as { identifier?: string; email?: string; password: string }
