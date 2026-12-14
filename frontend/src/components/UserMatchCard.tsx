@@ -53,6 +53,8 @@ interface Props {
     isAuth: boolean
     /** False in a season without plus/minus points: only neutral points can be recorded. */
     pointsEnabled?: boolean
+    /** The match is in the shootout: only the SO goal button is offered (and it is hidden otherwise). */
+    isShootout?: boolean
     onChanged: (extraUserMatchId?: number) => void
     onDeleted?: () => void
     onGoalAdded?: () => Promise<void>
@@ -74,6 +76,7 @@ export default function UserMatchCard({
     allUserMatches,
     isAuth,
     pointsEnabled = true,
+    isShootout = false,
     onChanged,
     onDeleted,
     onGoalAdded,
@@ -678,86 +681,95 @@ export default function UserMatchCard({
                             )}
                         </div>
 
-                        {/* Quick action buttons + fights: one row from sm up */}
-                        <div className="flex flex-col sm:flex-row gap-1.5">
-                        <div
-                            className={`sm:flex-[5] grid grid-cols-5 gap-1.5 transition-opacity duration-200 ${
-                                !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
-                            }`}
-                        >
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => void handleAddGoal('Regular')}
-                                className="btn-primary text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                        {/* Quick action buttons: in the shootout only SO, otherwise everything but SO */}
+                        {isShootout ? (
+                            <div
+                                className={`grid grid-cols-1 transition-opacity duration-200 ${
+                                    !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
+                                }`}
                             >
-                                <CheckIcon size={12} weight="bold" />
-                                <span>{t('userMatchCard.goal')}</span>
-                            </button>
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() =>
-                                    // A PP goal awards a positive point to the player who drew the penalty.
-                                    pointsEnabled ? handleOpenGoalModal('PowerPlay') : void handleAddGoal('PowerPlay')
-                                }
-                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
-                            >
-                                PP
-                            </button>
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => handleOpenGoalModal('ShortHanded')}
-                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
-                            >
-                                SH
-                            </button>
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => void handleAddGoal('Shootout')}
-                                className="bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border border-purple-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
-                            >
-                                SO
-                            </button>
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => void handleAddPenalty()}
-                                className="btn-warning text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
-                            >
-                                <WarningIcon size={12} weight="bold" />
-                                <span>{t('userMatchCard.penalty')}</span>
-                            </button>
-                        </div>
+                                <button
+                                    type="button"
+                                    disabled={actionInProgress}
+                                    onClick={() => void handleAddGoal('Shootout')}
+                                    className="bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border border-purple-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                >
+                                    SO
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col sm:flex-row gap-1.5">
+                                <div
+                                    className={`sm:flex-[4] grid grid-cols-4 gap-1.5 transition-opacity duration-200 ${
+                                        !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
+                                    }`}
+                                >
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() => void handleAddGoal('Regular')}
+                                        className="btn-primary text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                    >
+                                        <CheckIcon size={12} weight="bold" />
+                                        <span>{t('userMatchCard.goal')}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() =>
+                                            // A PP goal awards a positive point to the player who drew the penalty.
+                                            pointsEnabled ? handleOpenGoalModal('PowerPlay') : void handleAddGoal('PowerPlay')
+                                        }
+                                        className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                    >
+                                        PP
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() => handleOpenGoalModal('ShortHanded')}
+                                        className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                    >
+                                        SH
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() => void handleAddPenalty()}
+                                        className="btn-warning text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                    >
+                                        <WarningIcon size={12} weight="bold" />
+                                        <span>{t('userMatchCard.penalty')}</span>
+                                    </button>
+                                </div>
 
-                        {/* Fights: won / lost, for the selected player */}
-                        <div
-                            className={`sm:flex-[2] grid grid-cols-2 gap-1.5 transition-opacity duration-200 ${
-                                !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
-                            }`}
-                        >
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => void handleAddFight('Won')}
-                                className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
-                            >
-                                <HandFistIcon size={12} weight="bold" />
-                                <span className="truncate">{t('userMatchCard.fightWon')}</span>
-                            </button>
-                            <button
-                                type="button"
-                                disabled={actionInProgress}
-                                onClick={() => void handleAddFight('Lost')}
-                                className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
-                            >
-                                <HandFistIcon size={12} weight="bold" />
-                                <span className="truncate">{t('userMatchCard.fightLost')}</span>
-                            </button>
-                        </div>
-                        </div>
+                                {/* Fights: won / lost, for the selected player */}
+                                <div
+                                    className={`sm:flex-[2] grid grid-cols-2 gap-1.5 transition-opacity duration-200 ${
+                                        !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
+                                    }`}
+                                >
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() => void handleAddFight('Won')}
+                                        className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                    >
+                                        <HandFistIcon size={12} weight="bold" />
+                                        <span className="truncate">{t('userMatchCard.fightWon')}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={actionInProgress}
+                                        onClick={() => void handleAddFight('Lost')}
+                                        className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                    >
+                                        <HandFistIcon size={12} weight="bold" />
+                                        <span className="truncate">{t('userMatchCard.fightLost')}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Zone B: Points — three labeled rows, always active */}

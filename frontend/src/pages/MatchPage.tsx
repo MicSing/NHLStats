@@ -424,6 +424,7 @@ export default function MatchPage() {
                             allUserMatches={userMatchData.map((d) => d.userMatch)}
                             isAuth={!!token}
                             pointsEnabled={season?.pointsEnabled ?? true}
+                            isShootout={currentPeriod === 'SO'}
                             onChanged={(extraId) => {
                                 void loadUserMatchData(userMatch.id)
                                 if (extraId !== undefined) void loadUserMatchData(extraId)
