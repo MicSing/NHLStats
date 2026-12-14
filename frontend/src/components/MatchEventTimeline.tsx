@@ -26,6 +26,7 @@ interface Props {
     awayTeamName: string | null
     isHomeHosted: boolean
     onEventsChanged: () => Promise<void>
+    className?: string
 }
 
 export default function MatchEventTimeline({
@@ -36,6 +37,7 @@ export default function MatchEventTimeline({
     awayTeamName,
     isHomeHosted,
     onEventsChanged,
+    className = '',
 }: Props) {
     const { t } = useTranslation()
     const toast = useToast()
@@ -131,7 +133,7 @@ export default function MatchEventTimeline({
     }
 
     return (
-        <div className="card p-4 sm:p-6 mt-6 border border-border">
+        <div className={`card p-4 sm:p-6 mt-6 border border-border ${className}`}>
             {/* Header */}
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-border">
                 <div className="flex items-center gap-2">

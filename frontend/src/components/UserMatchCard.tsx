@@ -432,7 +432,7 @@ export default function UserMatchCard({
     return (
         <div id={`user-${um.id}`} className="card overflow-hidden scroll-mt-40">
             {/* Header */}
-            <div className="flex items-center justify-between px-3.5 sm:px-5 py-3 border-b border-border">
+            <div className="flex items-center justify-between px-3.5 sm:px-4 py-2 border-b border-border">
                 <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold">
                     <UserIcon size={16} className="text-text-muted shrink-0" />
                     <span className="truncate">{um.userName}</span>
@@ -470,7 +470,7 @@ export default function UserMatchCard({
             </div>
 
             {/* Recorded entries — flat unified list, always visible */}
-            <div className="px-3.5 sm:px-5 py-3 border-b border-border">
+            <div className="px-3.5 sm:px-4 py-2 border-b border-border">
                 <div className="flex flex-wrap gap-1.5 max-h-[80px] overflow-y-auto">
                     {hasEntries ? (
                         <>
@@ -588,7 +588,7 @@ export default function UserMatchCard({
             {isAuth && (
                 <>
                     {/* Zone A: Player Actions */}
-                    <div className="px-3.5 sm:px-5 py-3.5 sm:py-4 border-b border-border space-y-3">
+                    <div className="px-3.5 sm:px-4 py-3 border-b border-border space-y-2">
                         <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
                             {t('userMatchCard.playerActions')}
                         </h3>
@@ -628,7 +628,7 @@ export default function UserMatchCard({
                         {/* Player search — combobox style */}
                         <div className="relative">
                             {selectedPlayer ? (
-                                <div className="input w-full text-sm py-2 flex items-center justify-between">
+                                <div className="input w-full text-sm py-1.5 flex items-center justify-between">
                                     <span className="font-semibold text-sm truncate">
                                         {selectedPlayer.firstName} {selectedPlayer.surname}
                                     </span>
@@ -642,13 +642,13 @@ export default function UserMatchCard({
                                 </div>
                             ) : (
                                 <>
-                                    <MagnifyingGlassIcon className="absolute left-3 top-2.5 h-4 w-4 text-text-muted pointer-events-none" />
+                                    <MagnifyingGlassIcon className="absolute left-3 top-2 h-4 w-4 text-text-muted pointer-events-none" />
                                     <input
                                         type="text"
                                         placeholder={t('userMatchCard.searchPlayer')}
                                         value={playerSearch}
                                         onChange={(e) => setPlayerSearch(e.target.value)}
-                                        className="input w-full pl-9 text-sm py-2"
+                                        className="input w-full pl-9 text-sm py-1.5"
                                     />
                                     {playerSearch && (
                                         <div className="absolute top-full left-0 right-0 mt-1 bg-surface border border-border rounded-lg shadow-xl z-10 max-h-48 overflow-y-auto">
@@ -688,7 +688,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => void handleAddGoal('Regular')}
-                                className="btn-primary text-[11px] sm:text-xs py-2 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                className="btn-primary text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <CheckIcon size={12} weight="bold" />
                                 <span>{t('userMatchCard.goal')}</span>
@@ -700,7 +700,7 @@ export default function UserMatchCard({
                                     // A PP goal awards a positive point to the player who drew the penalty.
                                     pointsEnabled ? handleOpenGoalModal('PowerPlay') : void handleAddGoal('PowerPlay')
                                 }
-                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
                             >
                                 PP
                             </button>
@@ -708,7 +708,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => handleOpenGoalModal('ShortHanded')}
-                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                className="bg-border hover:bg-border/70 text-primary border border-border text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
                             >
                                 SH
                             </button>
@@ -716,7 +716,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => void handleAddGoal('Shootout')}
-                                className="bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border border-purple-800/50 text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors disabled:opacity-50"
+                                className="bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border border-purple-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-50"
                             >
                                 SO
                             </button>
@@ -724,7 +724,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => void handleAddPenalty()}
-                                className="btn-warning text-[11px] sm:text-xs py-2 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                className="btn-warning text-[11px] sm:text-xs py-1.5 font-semibold flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <WarningIcon size={12} weight="bold" />
                                 <span>{t('userMatchCard.penalty')}</span>
@@ -741,7 +741,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => void handleAddFight('Won')}
-                                className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <HandFistIcon size={12} weight="bold" />
                                 <span>{t('userMatchCard.fightWon')}</span>
@@ -750,7 +750,7 @@ export default function UserMatchCard({
                                 type="button"
                                 disabled={actionInProgress}
                                 onClick={() => void handleAddFight('Lost')}
-                                className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-2 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
+                                className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <HandFistIcon size={12} weight="bold" />
                                 <span>{t('userMatchCard.fightLost')}</span>
@@ -759,15 +759,15 @@ export default function UserMatchCard({
                     </div>
 
                     {/* Zone B: Points — three labeled rows, always active */}
-                    <div className="px-3.5 sm:px-5 py-3.5 sm:py-4 space-y-2">
-                        <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider mb-2 sm:mb-3">
+                    <div className="px-3.5 sm:px-4 py-3 space-y-1.5">
+                        <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider mb-1.5">
                             {t('userMatchCard.points')}
                         </h3>
 
                         {pointsEnabled && (
                             <>
                                 {/* Negative row */}
-                                <div className="bg-surface/50 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                                <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                                     <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-danger text-[10px] font-bold uppercase tracking-wider">
                                         <MinusCircleIcon size={13} />
                                         {t('common.negative')}
@@ -780,7 +780,7 @@ export default function UserMatchCard({
                                                     type="button"
                                                     disabled={actionInProgress}
                                                     onClick={() => void handleAddPoint(reason.id)}
-                                                    className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Negative')}`}
+                                                    className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Negative')}`}
                                                 >
                                                     {reason.name}
                                                 </button>
@@ -789,7 +789,7 @@ export default function UserMatchCard({
                                             <button
                                                 type="button"
                                                 onClick={() => toggleShowMore('Negative')}
-                                                className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
+                                                className="px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
                                             >
                                                 {showMore.Negative ? t('common.showLess') : t('common.showMore')}
                                             </button>
@@ -798,7 +798,7 @@ export default function UserMatchCard({
                                 </div>
 
                                 {/* Positive row */}
-                                <div className="bg-surface/50 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                                <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                                     <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-success text-[10px] font-bold uppercase tracking-wider">
                                         <PlusCircleIcon size={13} />
                                         {t('common.positive')}
@@ -811,7 +811,7 @@ export default function UserMatchCard({
                                                     type="button"
                                                     disabled={actionInProgress}
                                                     onClick={() => void handleAddPoint(reason.id)}
-                                                    className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Positive')}`}
+                                                    className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Positive')}`}
                                                 >
                                                     {reason.name}
                                                 </button>
@@ -820,7 +820,7 @@ export default function UserMatchCard({
                                             <button
                                                 type="button"
                                                 onClick={() => toggleShowMore('Positive')}
-                                                className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
+                                                className="px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
                                             >
                                                 {showMore.Positive ? t('common.showLess') : t('common.showMore')}
                                             </button>
@@ -832,12 +832,12 @@ export default function UserMatchCard({
                         )}
 
                         {/* Neutral row */}
-                        <div className="bg-surface/50 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                        <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                             <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-text-muted text-[10px] font-bold uppercase tracking-wider">
                                 <CircleIcon size={13} />
                                 {t('common.neutral')}
                             </div>
-                            <div className="flex flex-wrap gap-1.5">
+                            <div className="flex flex-wrap gap-1 sm:gap-1.5">
                                 {(showMore.Neutral ? neutralReasons.filter((r) => r.isActive) : sortByOrder(neutralReasons, NEUTRAL_ORDER))
                                     .map((reason) => (
                                         <button
@@ -845,7 +845,7 @@ export default function UserMatchCard({
                                             type="button"
                                             disabled={actionInProgress}
                                             onClick={() => void handleAddPoint(reason.id)}
-                                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Neutral')}`}
+                                            className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] border disabled:opacity-40 ${reasonChipClass('Neutral')}`}
                                         >
                                             {reason.name}
                                         </button>
@@ -854,7 +854,7 @@ export default function UserMatchCard({
                                     <button
                                         type="button"
                                         onClick={() => toggleShowMore('Neutral')}
-                                        className="px-2.5 py-1.5 rounded-md text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
+                                        className="px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold text-text-muted hover:text-text border border-dashed border-border hover:border-text-muted transition-all"
                                     >
                                         {showMore.Neutral ? t('common.showLess') : t('common.showMore')}
                                     </button>
