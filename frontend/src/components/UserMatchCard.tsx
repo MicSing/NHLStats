@@ -588,8 +588,8 @@ export default function UserMatchCard({
             {isAuth && (
                 <>
                     {/* Zone A: Player Actions */}
-                    <div className="px-3.5 sm:px-4 py-3 border-b border-border space-y-2">
-                        <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
+                    <div className="px-3.5 sm:px-4 py-2 border-b border-border space-y-1.5">
+                        <h3 className="sr-only">
                             {t('userMatchCard.playerActions')}
                         </h3>
 
@@ -678,9 +678,10 @@ export default function UserMatchCard({
                             )}
                         </div>
 
-                        {/* Quick action buttons */}
+                        {/* Quick action buttons + fights: one row from sm up */}
+                        <div className="flex flex-col sm:flex-row gap-1.5">
                         <div
-                            className={`grid grid-cols-5 gap-1.5 sm:gap-2 transition-opacity duration-200 ${
+                            className={`sm:flex-[5] grid grid-cols-5 gap-1.5 transition-opacity duration-200 ${
                                 !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
                             }`}
                         >
@@ -733,7 +734,7 @@ export default function UserMatchCard({
 
                         {/* Fights: won / lost, for the selected player */}
                         <div
-                            className={`grid grid-cols-2 gap-1.5 sm:gap-2 transition-opacity duration-200 ${
+                            className={`sm:flex-[2] grid grid-cols-2 gap-1.5 transition-opacity duration-200 ${
                                 !selectedRosterId ? 'opacity-30 pointer-events-none' : ''
                             }`}
                         >
@@ -744,7 +745,7 @@ export default function UserMatchCard({
                                 className="bg-teal-950/40 hover:bg-teal-900/60 text-teal-300 border border-teal-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <HandFistIcon size={12} weight="bold" />
-                                <span>{t('userMatchCard.fightWon')}</span>
+                                <span className="truncate">{t('userMatchCard.fightWon')}</span>
                             </button>
                             <button
                                 type="button"
@@ -753,21 +754,22 @@ export default function UserMatchCard({
                                 className="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[11px] sm:text-xs py-1.5 rounded-lg font-semibold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-50"
                             >
                                 <HandFistIcon size={12} weight="bold" />
-                                <span>{t('userMatchCard.fightLost')}</span>
+                                <span className="truncate">{t('userMatchCard.fightLost')}</span>
                             </button>
+                        </div>
                         </div>
                     </div>
 
                     {/* Zone B: Points — three labeled rows, always active */}
-                    <div className="px-3.5 sm:px-4 py-3 space-y-1.5">
-                        <h3 className="text-[10px] font-semibold text-text-muted uppercase tracking-wider mb-1.5">
+                    <div className="px-3.5 sm:px-4 py-2 space-y-1">
+                        <h3 className="sr-only">
                             {t('userMatchCard.points')}
                         </h3>
 
                         {pointsEnabled && (
                             <>
                                 {/* Negative row */}
-                                <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                                <div className="bg-surface/50 px-2.5 py-1 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                                     <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-danger text-[10px] font-bold uppercase tracking-wider">
                                         <MinusCircleIcon size={13} />
                                         {t('common.negative')}
@@ -798,7 +800,7 @@ export default function UserMatchCard({
                                 </div>
 
                                 {/* Positive row */}
-                                <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                                <div className="bg-surface/50 px-2.5 py-1 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                                     <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-success text-[10px] font-bold uppercase tracking-wider">
                                         <PlusCircleIcon size={13} />
                                         {t('common.positive')}
@@ -832,7 +834,7 @@ export default function UserMatchCard({
                         )}
 
                         {/* Neutral row */}
-                        <div className="bg-surface/50 px-2.5 py-1.5 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
+                        <div className="bg-surface/50 px-2.5 py-1 rounded-lg flex flex-col sm:flex-row gap-1.5 sm:gap-2 sm:items-center">
                             <div className="flex items-center gap-1.5 sm:w-24 flex-shrink-0 text-text-muted text-[10px] font-bold uppercase tracking-wider">
                                 <CircleIcon size={13} />
                                 {t('common.neutral')}

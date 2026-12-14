@@ -160,7 +160,7 @@ export default function MatchEventTimeline({
             )}
 
             {/* Events list */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
                 {events.map((evt, idx) => {
                     const isDivider = evt.eventType === 'PeriodChange' || evt.eventType === 'MatchEnd'
                     const isDraggingThis = draggedIndex === idx
@@ -181,9 +181,9 @@ export default function MatchEventTimeline({
                             } ${
                                 isDivider
                                     ? evt.eventType === 'MatchEnd'
-                                        ? 'bg-emerald-950/30 border border-emerald-800/40 py-2 px-3'
-                                        : 'bg-surface/50 border border-border py-2 px-3'
-                                    : 'bg-surface/80 hover:bg-surface border border-border p-2.5 sm:px-4'
+                                        ? 'bg-emerald-950/30 border border-emerald-800/40 py-1.5 px-3'
+                                        : 'bg-surface/50 border border-border py-1.5 px-3'
+                                    : 'bg-surface/80 hover:bg-surface border border-border px-2.5 py-1.5 sm:px-3'
                             }`}
                         >
                             <div className="flex items-center justify-between gap-2">
