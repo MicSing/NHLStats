@@ -64,7 +64,7 @@ export default function MatchPage() {
     const [events, setEvents] = useState<MatchEvent[]>([])
     const [userMatchData, setUserMatchData] = useState<UserMatchData[]>([])
     const [roster, setRoster] = useState<RosterPlayer[]>([])
-    // userId → that user's most frequently recorded roster players this season (max 5)
+    // userId → that user's most frequently recorded roster players this season (max 6)
     const [frequentPlayers, setFrequentPlayers] = useState<Record<number, RosterPlayer[]>>({})
     const [pointReasons, setPointReasons] = useState<PointReason[]>([])
     const [loading, setLoading] = useState(true)

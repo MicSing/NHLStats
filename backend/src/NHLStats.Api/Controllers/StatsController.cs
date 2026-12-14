@@ -87,8 +87,8 @@ public class SeasonStatsController : ControllerBase
 
     /// <summary>GET /api/seasons/{seasonId}/stats/frequent-players</summary>
     /// <remarks>
-    /// Returns, for each user, up to 5 roster players they recorded most often (goals and
-    /// penalties) in the season, including its parent/playoff seasons. Used as quick picks on
+    /// Returns, for each user, up to 6 roster players they recorded most often (goals,
+    /// penalties and fights) in the season, including its parent/playoff seasons. Used as quick picks on
     /// the match page.
     /// </remarks>
     [HttpGet("frequent-players")]

@@ -127,7 +127,7 @@ public class RosterStatsService : IRosterStatsService
             .ToList();
     }
 
-    public async Task<IEnumerable<UserFrequentPlayersDto>> GetFrequentPlayersByUserAsync(int seasonId, int limit = 5)
+    public async Task<IEnumerable<UserFrequentPlayersDto>> GetFrequentPlayersByUserAsync(int seasonId, int limit = 6)
     {
         // A playoff season continues its parent season, so both count as the season being played.
         var rootSeasonId = await _db.Seasons
@@ -155,7 +155,15 @@ public class RosterStatsService : IRosterStatsService
             .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Sum(x => x.Count) })
             .ToListAsync();
 
-        var totals = goals.Concat(penalties)
+        // Every fight counts once, whatever its outcome; fights with an unknown player are skipped.
+        var fights = await _db.UserMatchFights
+            .AsNoTracking()
+            .Where(f => f.RosterPlayerId != null && seasonIds.Contains(f.UserMatch!.SeasonId))
+            .GroupBy(f => new { f.UserMatch!.UserId, RosterPlayerId = f.RosterPlayerId!.Value })
+            .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Count() })
+            .ToListAsync();
+
+        var totals = goals.Concat(penalties).Concat(fights)
             .GroupBy(x => new { x.UserId, x.RosterPlayerId })
             .Select(g => new { g.Key.UserId, g.Key.RosterPlayerId, Total = g.Sum(x => x.Total) })
             .Where(x => x.Total > 0)

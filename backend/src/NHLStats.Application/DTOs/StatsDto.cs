@@ -39,7 +39,7 @@ public record TopRosterPlayerDto(
     string? TeamShortName,
     int Count);
 
-/// <summary>A roster player a user records most often (goals + penalties) in a season.</summary>
+/// <summary>A roster player a user records most often (goals + penalties + fights) in a season.</summary>
 public record FrequentRosterPlayerDto(
     int RosterPlayerId,
     string FirstName,
