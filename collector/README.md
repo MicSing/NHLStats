@@ -200,6 +200,9 @@ objaví „Oblasti scoreboardu som nastavil automaticky (posun …)“ a oblasti
   a v logu je upozornenie.
 - **Pauza a prestávka** („PAUSE COL 3 - VAN 1 / 1ST INTERMISSION“) sú kontrolný bod: tretina a skóre sa
   podľa nich opravia, gól, ktorý scoreboard nezachytil, sa doplní. V logu: „Kontrola podľa prestávky…“.
+- **Bitky sa zatiaľ nezapisujú automaticky:** rozpoznávanie bitiek ešte nie je overené (na nahrávke z 8. 12.
+  boli všetky nájdené bitky falošné – tresty, hity). Ukážu sa ako otázka na lokálnej stránke a zapíšu sa,
+  iba keď ich potvrdíš; nepotvrdené ostanú v `events.jsonl` behu. `--auto-fights` automatický zápis zapne.
 - **Formácia pri buly** (panel vľavo dole „LW B. NELSON / C N. KADRI / RW V. NICHUSHKIN“): hráči idú pod
   krúžky podľa farby postu – LW modrý, C žltý, RW červený, LD zelený, RD tyrkysový. Iba celá formácia
   (traja útočníci alebo dvaja obrancovia, všetci zo súpisky); oslabenie s dvomi útočníkmi sa nepoužije.

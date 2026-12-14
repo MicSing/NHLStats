@@ -266,3 +266,16 @@ def test_first_period_starts_when_the_match_is_recognised(tmp_path):
     script = [{"teams": "ITC WIZ", "clock": "20:00", "score": "0 0"}] * 6
     _, client, _ = run(script, tmp_path)
     assert any(e["eventType"] == "PeriodChange" and e["eventSubtype"] == "P1" for _, e, _ in client.submitted)
+
+
+def test_fights_are_not_written_automatically_until_fight_detection_is_checked(tmp_path):
+    import json
+
+    runner, client, said = run([BOARD] * 3, tmp_path)
+    runner.watcher.questions.ask("fight", "Bitka?", b"", {"kind": "fight", "userId": 10, "rosterPlayerId": 1,
+                                                          "fightOutcome": "Won", "whoLabel": "Michal", "clock": "12:00"})
+    runner._auto_answer(force=False)
+    runner._finish()
+    assert not [e for _, e, _ in client.submitted if e["eventType"] == "Fight"]
+    rows = [json.loads(x) for x in (runner.log.dir / "events.jsonl").read_text().splitlines()]
+    assert any(r["type"] == "Fight" for r in rows)  # kept in the run output for checking

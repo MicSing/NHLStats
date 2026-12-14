@@ -321,7 +321,8 @@ export default function MatchPage() {
 
     return (
         <PageLayout>
-            <div className="max-w-5xl mx-auto pb-12">
+            <div className="max-w-5xl xl:max-w-[1440px] mx-auto pb-12 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px] xl:gap-6 xl:items-start">
+                <div className="min-w-0">
                 {/* Back link */}
                 <Link
                     to={`/seasons/${seasonId}`}
@@ -423,6 +424,7 @@ export default function MatchPage() {
                             allUserMatches={userMatchData.map((d) => d.userMatch)}
                             isAuth={!!token}
                             pointsEnabled={season?.pointsEnabled ?? true}
+                            isShootout={currentPeriod === 'SO'}
                             onChanged={(extraId) => {
                                 void loadUserMatchData(userMatch.id)
                                 if (extraId !== undefined) void loadUserMatchData(extraId)
@@ -441,8 +443,11 @@ export default function MatchPage() {
                     )}
                 </div>
 
-                {/* Match Event Timeline */}
+                </div>
+
+                {/* Match Event Timeline — below the cards on narrow screens, a sticky sidebar on wide ones */}
                 <MatchEventTimeline
+                    className="xl:mt-0 xl:p-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
                     matchId={Number(matchId)}
                     events={events}
                     isAuth={!!token}

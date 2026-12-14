@@ -114,6 +114,9 @@ class MatchRunner:
         self.match_ids = match_ids
         self.verify = verify
         self.auto_after = auto_after
+        # Fight detection hasn't been checked against hand-recorded fights yet (the 2026-12-08 recording gave
+        # only false ones): fights are asked on the page, never written on their own. --auto-fights turns it on.
+        self.auto_fights = False
         self.home_first = home_first
         self.team_aliases = team_aliases or {}
         self.configure = configure or (lambda w, ctx: None)
@@ -332,10 +335,12 @@ class MatchRunner:
                 card = getattr(self.watcher, "_penalty_card", None)
                 if card and card[0] == q.id and now < card[1] and not force:
                     continue  # the penalised player's name is still being looked for
-                if q.suggestion.get("kind") == "fight" and not q.suggestion.get("fightOutcome"):
+                if q.suggestion.get("kind") == "fight" and (not q.suggestion.get("fightOutcome") or not self.auto_fights):
                     if force:
                         self._log_open_fight(q)
-                    continue  # who won couldn't be seen: leave it to the operator (logged at the match end)
+                    # Who won couldn't be seen, or fights aren't written automatically yet (detection unchecked):
+                    # the operator confirms it on the page; at the match end it is kept in events.jsonl.
+                    continue
                 self._record_suggestion(q)
 
     def _record_suggestion(self, q) -> None:
@@ -384,15 +389,16 @@ class MatchRunner:
         return "Zistené z videa: " + ". ".join(parts) + "."
 
     def _log_open_fight(self, q) -> None:
-        """A fight whose winner couldn't be seen: not written (it needs an outcome), but kept in events.jsonl."""
+        """A fight not written (no winner seen, or not confirmed on the page): kept in events.jsonl to check."""
         s = q.suggestion
         at = s.get("seenAt") or q.created_at
         event = {"eventType": "Fight", "isOpponent": False, "userId": s.get("userId"), "gameClock": s.get("clock"),
-                 "period": self.recorder.session.period, "fightOutcome": None, "confidence": "Low",
+                 "period": self.recorder.session.period, "fightOutcome": s.get("fightOutcome"), "confidence": "Low",
                  "clientEventId": f"fight-{q.id}-{int(at)}",  # stable, so label --run imports it once
-                 "_display": (describe_event(s) or "bitka") + " – nezapísané, doplň výsledok", **local_details(s)}
+                 "_display": (describe_event(s) or "bitka") + (" – nezapísané, doplň výsledok" if not s.get("fightOutcome")
+                                                                else " – nezapísané, potvrď na stránke"), **local_details(s)}
         self.log.event(self.recorder.match_id, event, self._video_time(at))
-        self.log.say(f"  ? Bitka bez výsledku: {event['_display']}")
+        self.log.say(f"  ? Bitka {'bez výsledku' if not s.get('fightOutcome') else 'nepotvrdená'}: {event['_display']}")
 
     def _on_recorded(self, event: dict, match_dir: Path) -> None:
         """Every recorded event (automatic or answered on the page): a black-box clip and a line in events.jsonl."""
