@@ -422,6 +422,15 @@ public class AchievementService : IAchievementService
             })
             .ToListAsync();
 
+        // ─── 3a. User fights ───────────────────────────────────────────────────
+        var fights = await _db.UserMatchFights
+            .AsNoTracking()
+            .Where(f => f.UserMatch!.UserId == userId
+                     && f.UserMatch.Match!.CompletionType != CompletionType.None
+                     && f.UserMatch.Match.CompletionType != CompletionType.InProgress)
+            .Select(f => new { MatchId = f.UserMatch!.MatchId, f.Outcome })
+            .ToListAsync();
+
         // ─── 3b. User matches ──────────────────────────────────────────────────
         var userMatches = await _db.UserMatches
             .AsNoTracking()
@@ -1170,7 +1179,9 @@ public class AchievementService : IAchievementService
                     var noPenalty = !penalties.Any(p => p.MatchId == mid && p.Count > 0);
                     var noMinus = !points.Any(p => p.MatchId == mid && p.PointType == PointType.Negative && p.Count > 0);
                     var wonBet = wonBetMatchIds.Contains(mid);
-                    return hasGoal && noPenalty && noMinus && wonBet;
+                    var wonFight = fights.Any(f => f.MatchId == mid && f.Outcome == FightOutcome.Won);
+                    var noLostFight = !fights.Any(f => f.MatchId == mid && f.Outcome == FightOutcome.Lost);
+                    return hasGoal && noPenalty && noMinus && wonBet && wonFight && noLostFight;
                 })
                 .Select(mg =>
                 {
