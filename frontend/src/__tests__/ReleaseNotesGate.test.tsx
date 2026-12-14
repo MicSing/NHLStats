@@ -11,11 +11,22 @@ const notes: ReleaseNote[] = [
     { id: '2026-12-07', date: '2026-12-07', items: { sk: ['Novinka A'], en: ['News A'] } },
 ]
 
+let serverSeen: string | null = null
+let seenPuts: string[] = []
+
 function played(last: string | null, previous: string | null = null) {
     server.use(
         rest.get('*/api/stats/last-played-date', (_req, res, ctx) =>
             res(ctx.json({ lastPlayedDate: last, previousPlayedDate: previous })),
         ),
+        rest.get('*/api/auth/release-notes/seen', (_req, res, ctx) =>
+            res(ctx.json({ lastSeenId: serverSeen })),
+        ),
+        rest.put('*/api/auth/release-notes/seen', async (req, res, ctx) => {
+            const { id } = await req.json() as { id: string }
+            seenPuts.push(id)
+            return res(ctx.status(204))
+        }),
     )
 }
 
@@ -35,7 +46,11 @@ const newsB = /Novinka B|News B/
 const newsA = /Novinka A|News A/
 
 describe('ReleaseNotesGate', () => {
-    beforeEach(() => localStorage.clear())
+    beforeEach(() => {
+        localStorage.clear()
+        serverSeen = null
+        seenPuts = []
+    })
 
     test('does not show anything to a signed-out visitor', async () => {
         played('2026-12-18', '2026-12-11')
@@ -86,17 +101,25 @@ describe('ReleaseNotesGate', () => {
         expect(screen.queryByRole('dialog')).toBeNull()
     })
 
-    test('closing marks the shown notes as seen for this user', async () => {
+    test('closing saves the shown notes as seen on the server', async () => {
         played('2026-12-18', '2026-12-11')
         renderGate()
         await userEvent.click(await screen.findByRole('button', { name: /rozumiem|got it/i }))
         expect(screen.queryByRole('dialog')).toBeNull()
-        expect(localStorage.getItem('releaseNotesSeen:u-1')).toBe('2026-12-14')
+        await waitFor(() => expect(seenPuts).toEqual(['2026-12-14']))
     })
 
     test('shows nothing when the week\'s notes were already seen', async () => {
-        localStorage.setItem('releaseNotesSeen:u-1', '2026-12-14')
+        serverSeen = '2026-12-14'
         played('2026-12-18', '2026-12-11')
+        renderGate()
+        await new Promise((r) => setTimeout(r, 50))
+        expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    test('shows nothing when the seen state cannot be loaded', async () => {
+        played('2026-12-18', '2026-12-11')
+        server.use(rest.get('*/api/auth/release-notes/seen', (_req, res, ctx) => res(ctx.status(500))))
         renderGate()
         await new Promise((r) => setTimeout(r, 50))
         expect(screen.queryByRole('dialog')).toBeNull()

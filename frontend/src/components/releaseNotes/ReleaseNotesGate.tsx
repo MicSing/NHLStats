@@ -5,11 +5,14 @@ import Modal from '../Modal'
 import apiClient from '../../services/apiClient'
 import { releaseNotes as defaultNotes, type ReleaseNote } from './releaseNotes'
 
-const storageKey = (userId: string) => `releaseNotesSeen:${userId}`
-
 interface PlayedDates {
     lastPlayedDate: string | null
     previousPlayedDate: string | null
+}
+
+interface GateState {
+    played: PlayedDates
+    lastSeen: string | null
 }
 
 /**
@@ -30,28 +33,34 @@ function unseenNotes(notes: ReleaseNote[], played: PlayedDates, lastSeen: string
 export default function ReleaseNotesGate({ notes = defaultNotes }: { notes?: ReleaseNote[] }) {
     const { user, isAuthenticated } = useAuth()
     const { t, i18n } = useTranslation()
+    const userId = user?.id ?? null
     const [dismissedFor, setDismissedFor] = useState<string | null>(null)
-    const [played, setPlayed] = useState<PlayedDates | null>(null)
+    const [state, setState] = useState<(GateState & { userId: string }) | null>(null)
 
     useEffect(() => {
-        if (!isAuthenticated) return
+        if (!isAuthenticated || !userId) return
         let cancelled = false
-        apiClient
-            .get<PlayedDates>('/api/stats/last-played-date')
-            .then((r) => { if (!cancelled) setPlayed(r) })
-            .catch(() => { /* no notes when the date is unknown */ })
+        Promise.all([
+            apiClient.get<PlayedDates>('/api/stats/last-played-date'),
+            apiClient.get<{ lastSeenId: string | null }>('/api/auth/release-notes/seen'),
+        ])
+            .then(([played, seen]) => {
+                if (!cancelled) setState({ played, lastSeen: seen.lastSeenId, userId })
+            })
+            .catch(() => { /* show nothing when either is unknown */ })
         return () => { cancelled = true }
-    }, [isAuthenticated])
+    }, [isAuthenticated, userId])
 
-    if (!isAuthenticated || !user?.id || !played || dismissedFor === user.id) return null
+    if (!isAuthenticated || !userId || !state || state.userId !== userId || dismissedFor === userId) return null
 
-    const pending = unseenNotes(notes, played, localStorage.getItem(storageKey(user.id)))
+    const pending = unseenNotes(notes, state.played, state.lastSeen)
     if (pending.length === 0) return null
 
     const lang = i18n.language?.startsWith('sk') ? 'sk' : 'en'
     const close = () => {
-        localStorage.setItem(storageKey(user.id), pending[0].id)
-        setDismissedFor(user.id)
+        setDismissedFor(userId)
+        // Saved on the server so the notes are not shown again on another device.
+        apiClient.put('/api/auth/release-notes/seen', { id: pending[0].id }).catch(() => { /* shown again next time */ })
     }
 
     return (

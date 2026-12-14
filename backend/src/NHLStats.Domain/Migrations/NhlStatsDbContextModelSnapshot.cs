@@ -1568,6 +1568,10 @@ namespace NHLStats.Domain.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<string>("LastSeenReleaseNoteId")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("bit");
 
