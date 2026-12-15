@@ -1,14 +1,16 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import BettingTab from '../components/betting/BettingTab'
 import { ToastProvider } from '../context/ToastContext'
 import type { BettingBalanceDto } from '../types/bet'
 import { bettingBlockReason, maxAllowedStake } from '../utils/bettingLimits'
 
 let balance: BettingBalanceDto
+let activeBets: unknown[] = []
 vi.mock('../services/bettingService', () => ({
     bettingService: {
         getUpcoming: () => Promise.resolve([]),
-        listActive: () => Promise.resolve([]),
+        listActive: () => Promise.resolve(activeBets),
         getBalance: () => Promise.resolve(balance),
         getMatchOdds: () => Promise.resolve(null),
     },
@@ -84,5 +86,40 @@ describe('BettingTab limit hints', () => {
         await waitFor(() => expect(container.textContent).not.toBe(''))
         expect(screen.queryByText(/score a plus point/i)).not.toBeInTheDocument()
         expect(screen.queryByText(/collect more minus points/i)).not.toBeInTheDocument()
+    })
+})
+
+describe('BettingTab when the user cannot bet', () => {
+    beforeEach(() => {
+        activeBets = []
+    })
+
+    it('hides the odds until the user asks to see them', async () => {
+        balance = makeBalance(0, 50)
+        renderTab()
+        const button = await screen.findByRole('button', { name: /show odds/i })
+        expect(screen.queryByText('Upcoming Matches')).not.toBeInTheDocument()
+        expect(screen.queryByText('Ticket Draft')).not.toBeInTheDocument()
+        expect(screen.queryByText('Live Tickets')).not.toBeInTheDocument()
+
+        await userEvent.click(button)
+
+        expect(screen.getByText('Upcoming Matches')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /hide odds/i })).toBeInTheDocument()
+    })
+
+    it('still shows live tickets without clicking', async () => {
+        balance = makeBalance(14.95, -1)
+        activeBets = [{ id: 'b1', shortId: 'T-1', stake: 2, totalOdds: 3, legs: [], createdAt: '2026-01-01T00:00:00Z', status: 'Pending' }]
+        renderTab()
+        expect(await screen.findByText('T-1')).toBeInTheDocument()
+        expect(screen.queryByText('Upcoming Matches')).not.toBeInTheDocument()
+    })
+
+    it('shows the odds straight away when the user can bet', async () => {
+        balance = makeBalance(5, 10)
+        renderTab()
+        expect(await screen.findByText('Upcoming Matches')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /show odds/i })).not.toBeInTheDocument()
     })
 })

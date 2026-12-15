@@ -666,6 +666,8 @@
         "maxWinCapHint": "Koľko ešte môžeš vyhrať: suma na vyzbieranie mínus možné výhry z tiketov, ktoré čakajú na výsledok.",
         "limitNoBalance": "Nemáš stávkový zostatok. Na stávkovanie potrebuješ plusový bod.",
         "limitNothingToWin": "Už nemáš čo vyhrať – na ďalšie stávky musíš nazbierať mínusové body.",
+        "showOdds": "Zobraziť kurzy",
+        "hideOdds": "Skryť kurzy",
         "limitExceedsCap": "Čistá výhra tiketu prekračuje max. výhru {{cap}} €. Zníž vklad.",
         "betPlacedBadge": "Tip zadaný",
         "cancelBet": "Zrušiť tip",
