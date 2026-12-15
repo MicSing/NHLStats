@@ -143,6 +143,7 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     const [stakeInput, setStakeInput] = useState<string>(initialDraft.stakeInput)
     const [activeBets, setActiveBets] = useState<BetDto[]>([])
     const [balance, setBalance] = useState<BettingBalanceDto | null>(null)
+    const [showOddsWhenBlocked, setShowOddsWhenBlocked] = useState(false)
 
     const draftLegsRef = useRef(draftLegs)
     const selectedMatchIdRef = useRef(selectedMatchId)
@@ -486,58 +487,74 @@ export default function BettingTab({ userId, onBalanceChanged, refreshKey, oddsU
     return (
         <div className="space-y-6">
             {blockReason && (
-                <div role="status" className="card p-3 border border-warning/40 bg-warning/10 text-sm text-warning">
-                    {blockReason === 'noBalance' ? t('betting.limitNoBalance') : t('betting.limitNothingToWin')}
+                <div className="space-y-3">
+                    <div role="status" className="card p-3 border border-warning/40 bg-warning/10 text-sm text-warning">
+                        {blockReason === 'noBalance' ? t('betting.limitNoBalance') : t('betting.limitNothingToWin')}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setShowOddsWhenBlocked((v) => !v)}
+                        aria-expanded={showOddsWhenBlocked}
+                        className="text-sm px-3 py-1.5 rounded border border-border bg-bg hover:bg-surface font-semibold"
+                    >
+                        {showOddsWhenBlocked ? t('betting.hideOdds') : t('betting.showOdds')}
+                    </button>
                 </div>
             )}
 
-            <LiveTicketsSection tickets={activeBets} onCancel={cancelActive} />
+            {(!blockReason || showOddsWhenBlocked || activeBets.length > 0) && (
+                <LiveTicketsSection tickets={activeBets} onCancel={cancelActive} />
+            )}
 
-            <UpcomingMatchesSection
-                matches={matches}
-                selectedMatchId={selectedMatchId}
-                onSelect={selectMatch}
-            />
+            {(!blockReason || showOddsWhenBlocked) && (
+                <>
+                    <UpcomingMatchesSection
+                        matches={matches}
+                        selectedMatchId={selectedMatchId}
+                        onSelect={selectMatch}
+                    />
 
-            <MarketsSection
-                match={selectedMatch}
-                odds={selectedOdds}
-                currentUserId={userId}
-                matchHasTeamOutcome={
-                    selectedMatchId != null &&
-                    draftLegs.some(
-                        (l) =>
-                            l.matchId === selectedMatchId &&
-                            teamOutcomeTypes.includes(l.betType),
-                    )
-                }
-                matchHasGoalTotalLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'MatchTotalGoals')}
-                matchHasPlusPointLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'UserPlusPoint')}
-                matchHasMinusPointLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'UserMinusPoint')}
-                matchHasShutoutLeg={
-                    selectedMatchId != null &&
-                    draftLegs.some((l) => l.matchId === selectedMatchId && shutoutWinTypes.includes(l.betType))
-                }
-                matchLegs={selectedMatchId != null ? draftLegs.filter((l) => l.matchId === selectedMatchId) : []}
-                onAddLeg={addLeg}
-            />
+                    <MarketsSection
+                        match={selectedMatch}
+                        odds={selectedOdds}
+                        currentUserId={userId}
+                        matchHasTeamOutcome={
+                            selectedMatchId != null &&
+                            draftLegs.some(
+                                (l) =>
+                                    l.matchId === selectedMatchId &&
+                                    teamOutcomeTypes.includes(l.betType),
+                            )
+                        }
+                        matchHasGoalTotalLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'MatchTotalGoals')}
+                        matchHasPlusPointLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'UserPlusPoint')}
+                        matchHasMinusPointLeg={selectedMatchId != null && matchHasLegOfType(draftLegs, selectedMatchId, 'UserMinusPoint')}
+                        matchHasShutoutLeg={
+                            selectedMatchId != null &&
+                            draftLegs.some((l) => l.matchId === selectedMatchId && shutoutWinTypes.includes(l.betType))
+                        }
+                        matchLegs={selectedMatchId != null ? draftLegs.filter((l) => l.matchId === selectedMatchId) : []}
+                        onAddLeg={addLeg}
+                    />
 
-            <TicketDraftSection
-                legs={draftLegs}
-                totalOdds={totalOdds}
-                stakeInput={stakeInput}
-                onStakeChange={setStakeInput}
-                onRemove={removeLeg}
-                onClear={clearDraft}
-                onCreate={placeBet}
-                canCreate={canCreate}
-                potentialWin={potentialWin}
-                maxStake={balance != null ? maxAllowedStake(balance, totalOdds) : undefined}
-                limitWarning={exceedsCap && balance != null
-                    ? t('betting.limitExceedsCap', { cap: balance.maxWinCap.toFixed(2) })
-                    : undefined}
-                onUpdateOccasions={updateLegOccasions}
-            />
+                    <TicketDraftSection
+                        legs={draftLegs}
+                        totalOdds={totalOdds}
+                        stakeInput={stakeInput}
+                        onStakeChange={setStakeInput}
+                        onRemove={removeLeg}
+                        onClear={clearDraft}
+                        onCreate={placeBet}
+                        canCreate={canCreate}
+                        potentialWin={potentialWin}
+                        maxStake={balance != null ? maxAllowedStake(balance, totalOdds) : undefined}
+                        limitWarning={exceedsCap && balance != null
+                            ? t('betting.limitExceedsCap', { cap: balance.maxWinCap.toFixed(2) })
+                            : undefined}
+                        onUpdateOccasions={updateLegOccasions}
+                    />
+                </>
+            )}
         </div>
     )
 }
